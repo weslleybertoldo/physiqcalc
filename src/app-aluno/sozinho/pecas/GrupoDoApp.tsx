@@ -1,4 +1,4 @@
-import { ListChecks, Salad, Sparkles } from "lucide-react";
+import { ListChecks, Salad, SlidersHorizontal, Sparkles } from "lucide-react";
 import { useSessao } from "@/nucleo/sessao";
 import { matriculaDoApp, temAlimentacaoDoApp } from "@/nucleo/situacao";
 import { GrupoLista, ItemLista } from "@/ui/premium/Lista";
@@ -18,6 +18,7 @@ export function GrupoDoApp() {
       <div data-perfil-plano-app={m.app_plano ?? ""}>
         <ItemLista icone={Sparkles} rotulo="Meu plano" para="/perfil/meu-plano"
           valor={<span data-perfil-meu-plano-valor>{m.app_plano === PLANO_COMPLETO ? "Treino + Alimentação" : "Treino"}</span>} />
+        <ItemLista icone={SlidersHorizontal} rotulo="Personalizar treino" para="/perfil/personalizar-treino" className="border-t border-linha-3" />
         <ItemLista icone={ListChecks} rotulo="Treinos prontos" para="/perfil/treinos-prontos" className="border-t border-linha-3" />
         {alimentacao && <ItemLista icone={Salad} rotulo="Alimentação" para="/dieta" className="border-t border-linha-3" />}
       </div>

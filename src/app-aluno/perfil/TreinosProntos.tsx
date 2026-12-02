@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { usePowerSync } from "@powersync/react";
-import { CalendarDays, CheckCircle2, Dumbbell, ListChecks, Sparkles, Target } from "lucide-react";
+import { CalendarDays, CheckCircle2, ChevronRight, Dumbbell, ListChecks, SlidersHorizontal, Sparkles, Target } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import { fotoDoExercicio } from "@/lib/exercicios3d";
@@ -159,6 +159,23 @@ export default function TreinosProntos() {
       )}
       {escolhido && !inicio && (
         <p className="px-1 text-[12px] text-texto-3" data-treino-escolhido>Você está usando: <b className="font-semibold text-texto-2">{escolhido.nome}</b></p>
+      )}
+      {podeUsar && (
+        <button
+          type="button"
+          onClick={() => navigate("/perfil/personalizar-treino")}
+          data-atalho-personalizar-treino
+          className="pq-cartao pq-brilho flex items-center gap-3 border-violeta/40 bg-violeta/10 px-4 py-3.5 text-left transition-colors hover:border-violeta-2/60"
+        >
+          <span className="flex h-10 w-10 flex-none items-center justify-center rounded-[12px] bg-violeta/25 text-violeta-3">
+            <SlidersHorizontal aria-hidden className="h-5 w-5" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <b className="block text-[14px] font-semibold text-texto">Personalizar meu treino</b>
+            <span className="mt-0.5 block text-[12px] text-texto-2">Escolha seus dias, ênfases por músculo e alongamento</span>
+          </span>
+          <ChevronRight aria-hidden className="h-4 w-4 flex-none text-violeta-3" />
+        </button>
       )}
       <Segmentado<Objetivo> rotulo="Objetivo" className="self-start" valor={objetivo} aoMudar={setObjetivo}
         opcoes={OBJETIVOS.map((o) => ({ valor: o.id, rotulo: OBJETIVO_CURTO[o.id] }))} />
