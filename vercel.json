@@ -73,6 +73,6 @@
     { "source": "/health", "destination": "/health.json" },
     { "source": "/api/health", "destination": "/health.json" },
     { "source": "/status", "destination": "/health.json" },
-    { "source": "/((?!assets/|.*\\.(?:js|css|png|jpg|jpeg|svg|ico|webp|webmanifest|json|woff2?|ttf|wasm)|sw\\.js|workbox-.*|registerSW\\.js|manifest\\.json).*)", "destination": "/index.html" }
+    { "source": "/((?!api/|assets/|.*\\.(?:js|css|png|jpg|jpeg|svg|ico|webp|webmanifest|json|woff2?|ttf|wasm)|sw\\.js|workbox-.*|registerSW\\.js|manifest\\.json).*)", "destination": "/index.html" }
   ]
 }
