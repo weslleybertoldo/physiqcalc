@@ -5,20 +5,20 @@ import { ehLoja } from "@/lib/distribuicao";
 import { useSessao } from "@/nucleo/sessao";
 import { matriculaDoApp, temAlimentacaoDoApp } from "@/nucleo/situacao";
 import { CLASSE_PAGINA_APP, TopoItem } from "@/app-aluno/perfil/pecas/TopoItem";
-import { PratosProntos } from "@/nutricao/app/ui/PratosProntos";
+import { MinhaDieta } from "@/dieta-interativa/ui/MinhaDieta";
 import { Botao } from "@/ui/premium/Botao";
 import { Cartao } from "@/ui/premium/Cartao";
 
 /**
  * Perfil › Alimentação (W7b) — W11: os pratos prontos do plano Treino + Alimentação agora moram na aba Dieta (tela 3); este item
- * ficou como atalho (quem tem a Alimentação vai direto para a Dieta). O master sem o módulo continua revendo os pratos aqui, e
+ * ficou como atalho (quem tem a Alimentação vai direto para a Dieta). O master sem o módulo continua revendo aqui, e
  * quem está no app só com o Treino vê como incluir a Alimentação — nada se perdeu. W1 da loja: na versão da Google Play, sem
  * "Ver os planos" nem o convite a trocar de plano (a mensalidade do app vai para o Play Billing na W6).
  * play-W6: com a Play valendo na loja (usePlayDaLoja), o "Ver os planos" volta (a troca é pela Google Play, em Meu plano).
  */
 export default function Alimentacao() {
   const navigate = useNavigate();
-  const { situacao } = useSessao();
+  const { situacao, usuario } = useSessao();
   const play = usePlayDaLoja();
   const lojaSemPlay = ehLoja && !play.ativa;
   const doApp = matriculaDoApp(situacao);
@@ -30,7 +30,7 @@ export default function Alimentacao() {
     return (
       <div data-pagina-alimentacao="pratos" className={CLASSE_PAGINA_APP}>
         <TopoItem titulo="Alimentação" />
-        <PratosProntos />
+        <MinhaDieta userId={usuario?.id ?? "master"} />
       </div>
     );
   }

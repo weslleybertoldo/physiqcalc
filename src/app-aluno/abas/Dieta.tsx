@@ -14,7 +14,6 @@ import type { RefeicaoDoPlano } from "@/nutricao/app/tipos";
 import { useDieta } from "@/nutricao/app/useDieta";
 import { CartaoPlano } from "@/nutricao/app/ui/CartaoPlano";
 import { LinhaRefeicao, type EstadoRefeicao } from "@/nutricao/app/ui/LinhaRefeicao";
-import { PratosProntos } from "@/nutricao/app/ui/PratosProntos";
 import { SheetDia } from "@/nutricao/app/ui/SheetDia";
 import { SheetDiario } from "@/nutricao/app/ui/SheetDiario";
 import { SheetMetas } from "@/nutricao/app/ui/SheetMetas";
@@ -33,6 +32,8 @@ import { TEXTOS as TEXTOS_DO_DIA } from "@/dieta-livre/textos";
 import { useDiaLivre } from "@/dieta-livre/useDiaLivre";
 import { BotoesDoDia, ExtrasDoDia, FolhasDoDia } from "@/dieta-livre/ui/DiaLivre";
 import { ItensDoDia } from "@/dieta-livre/ui/ItensDoDia";
+import { MinhaDieta } from "@/dieta-interativa/ui/MinhaDieta";
+import type { ObjetivoNutri } from "@/dieta-interativa/tipos";
 import { ehAlunoDasRotinas } from "@/rotinas/regras";
 import { RotinasDeHoje } from "@/rotinas/ui/RotinasDeHoje";
 
@@ -53,11 +54,16 @@ const SEM_INTERNET = "A dieta aparece quando a internet voltar.";
  * ver" = tudo como antes. No fim da aba (nutri e pratos prontos), a seção "Rotinas de hoje" (a mesma lista do Início — P3).
  */
 export default function Dieta() {
-  const { situacao } = useSessao();
+  const { situacao, usuario } = useSessao();
   const doApp = matriculaDoApp(situacao);
   const temNutricionista = (situacao?.matriculas ?? []).some((m) => !m.app && m.modulos.includes("nutricao"));
   const comRotinas = ehAlunoDasRotinas(situacao);
-  if (!temNutricionista && temAlimentacaoDoApp(doApp)) return <DietaDoApp comRotinas={comRotinas} />;
+  if (!temNutricionista && temAlimentacaoDoApp(doApp)) {
+    const obj = doApp?.objetivo_app;
+    const objetivoInicial: ObjetivoNutri | null =
+      obj === "emagrecer" || obj === "ganhar_massa" || obj === "manter" ? obj : null;
+    return <DietaDoApp comRotinas={comRotinas} userId={usuario?.id ?? "anon"} objetivoInicial={objetivoInicial} />;
+  }
   return <DietaDaNutricionista comRotinas={comRotinas} />;
 }
 
@@ -70,14 +76,22 @@ function RotinasDaDieta() {
   );
 }
 
-/** Aluno sem profissional no plano Treino + Alimentação: os pratos prontos pelo objetivo (W7b), agora na aba Dieta. */
-function DietaDoApp({ comRotinas }: { comRotinas: boolean }) {
+/** Aluno sem profissional no plano Treino + Alimentação: Minha Dieta interativa (meta científica + 3 modelos prontos + semáforo) + Pratos prontos. */
+function DietaDoApp({
+  comRotinas,
+  userId,
+  objetivoInicial,
+}: {
+  comRotinas: boolean;
+  userId: string;
+  objetivoInicial: ObjetivoNutri | null;
+}) {
   return (
     <div className={CLASSE_PAGINA_APP} data-aba-dieta="pratos">
       <div className="mt-1 flex items-center justify-between gap-3">
         <TituloApp>Dieta</TituloApp>
       </div>
-      <PratosProntos />
+      <MinhaDieta userId={userId} objetivoInicial={objetivoInicial} />
       {comRotinas && <RotinasDaDieta />}
     </div>
   );

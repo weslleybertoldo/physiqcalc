@@ -358,7 +358,7 @@ describe("aba Dieta (W11 — tela 3)", () => {
     expect(screen.getByText("A dieta aparece quando a internet voltar.")).toBeInTheDocument();
   });
 
-  it("aluno sem profissional no Treino + Alimentação: a aba Dieta mostra os pratos prontos (W7b)", async () => {
+  it("aluno sem profissional no Treino + Alimentação: a aba Dieta abre Minha Dieta interativa e permite alternar para os pratos prontos (W7b)", async () => {
     h.sessao = {
       usuario: { id: "u-app" },
       situacao: situacao({ modulos_aluno: ["treino", "nutricao"], matriculas: [matricula({ app: true, app_plano: "app_treino_alimentacao", objetivo_app: "emagrecer", modulos: ["treino", "nutricao"], nutricionista: null })] }),
@@ -366,6 +366,8 @@ describe("aba Dieta (W11 — tela 3)", () => {
     h.pratos.mockResolvedValue({ ok: true, objetivo: "emagrecer", pratos: [{ codigo: "p1", nome: "Omelete de claras", refeicao: "cafe_da_manha", objetivos: ["emagrecer"], kcal: 250, proteina_g: 20, carboidrato_g: 10, lipidio_g: 8, itens: [{ nome: "Ovo", quantidade_g: 100, kcal: 150 }], foto_url: null }] });
     montar();
     await waitFor(() => expect(document.querySelector('[data-aba-dieta="pratos"]')).not.toBeNull());
+    expect(document.querySelector("[data-dieta-interativa]")).not.toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: "Pratos prontos" }));
     await waitFor(() => expect(document.querySelector('[data-prato-pronto="p1"]')).not.toBeNull());
     expect(screen.getByText("Pratos prontos · Emagrecer")).toBeInTheDocument();
     expect(h.chamadas).toEqual([]);

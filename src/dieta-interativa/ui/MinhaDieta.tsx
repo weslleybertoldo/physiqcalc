@@ -1,0 +1,397 @@
+// Physiq — Fase 1: experiência completa de Minha Dieta Interativa (meta científica + 3 modelos prontos + montar do zero + semáforo + dicas em tempo real).
+import { useMemo, useState } from "react";
+import { BookmarkCheck, Check, ChefHat, Layers, Plus, Settings2, Utensils } from "lucide-react";
+import { toast } from "sonner";
+import { novoId } from "@/lib/novoId";
+import { PratosProntos } from "@/nutricao/app/ui/PratosProntos";
+import { Botao } from "@/ui/premium/Botao";
+import { Cartao } from "@/ui/premium/Cartao";
+import { Chip, type TomChip } from "@/ui/premium/Chip";
+import { Segmentado } from "@/ui/premium/Segmentado";
+import { criarItemDeAlimento } from "../alimentosBase";
+import { gerarDicasDoDia } from "../dicas";
+import { calcularMetaCientifica, rotuloObjetivoNutri } from "../metaCientifica";
+import { criarRefeicoesVazias } from "../modelosProntos";
+import { clonarRefeicoes, hojeLocalISO, lerEstadoDieta, salvarEstadoDieta } from "../persistencia";
+import { avaliarDiaInterativo } from "../semaforo";
+import type {
+  AdicaoSugerida,
+  AlimentoBase,
+  CorSemaforo,
+  EstadoDietaInterativa,
+  NivelModelo,
+  ObjetivoNutri,
+  PerfilNutri,
+  RefeicaoInterativa,
+  TrocaSugerida,
+} from "../tipos";
+import { CardSemaforo } from "./CardSemaforo";
+import { EditorRefeicao } from "./EditorRefeicao";
+import { EscolherModelo } from "./EscolherModelo";
+import { SetupMeta } from "./SetupMeta";
+
+type Visao = "minha" | "pratos";
+type TelaSetup = "nenhum" | "meta" | "modelo";
+
+const TOM_REF: Record<CorSemaforo, TomChip> = { verde: "n", amarelo: "a", vermelho: "r", neutro: "g" };
+
+export function MinhaDieta({
+  userId,
+  objetivoInicial,
+}: {
+  userId: string;
+  objetivoInicial?: ObjetivoNutri | null;
+}) {
+  const hoje = hojeLocalISO();
+  const [visao, setVisao] = useState<Visao>("minha");
+  const [estado, setEstado] = useState<EstadoDietaInterativa>(() => lerEstadoDieta(userId));
+  const [setup, setSetup] = useState<TelaSetup>(() => (estado.perfil ? "nenhum" : "meta"));
+  const [perfilTemp, setPerfilTemp] = useState<PerfilNutri | null>(estado.perfil);
+  const [editandoId, setEditandoId] = useState<string | null>(null);
+
+  const atualizarEstado = (proximo: EstadoDietaInterativa) => {
+    setEstado(proximo);
+    salvarEstadoDieta(userId, proximo);
+  };
+
+  const refeicoesHoje: RefeicaoInterativa[] = useMemo(() => {
+    if (estado.dias[hoje]) return estado.dias[hoje];
+    if (estado.cardapio_padrao) return clonarRefeicoes(estado.cardapio_padrao, true);
+    return criarRefeicoesVazias();
+  }, [estado.dias, estado.cardapio_padrao, hoje]);
+
+  const gravarRefeicoesHoje = (lista: RefeicaoInterativa[], extras?: Partial<EstadoDietaInterativa>) => {
+    atualizarEstado({
+      ...estado,
+      ...extras,
+      dias: { ...estado.dias, [hoje]: lista },
+    });
+  };
+
+  const perfilAtivo = estado.perfil;
+  const meta = useMemo(() => (perfilAtivo ? calcularMetaCientifica(perfilAtivo) : null), [perfilAtivo]);
+  const avaliacao = useMemo(
+    () => (meta ? avaliarDiaInterativo(refeicoesHoje, meta) : null),
+    [refeicoesHoje, meta],
+  );
+  const dicas = useMemo(
+    () => (meta && avaliacao ? gerarDicasDoDia(refeicoesHoje, meta, avaliacao) : []),
+    [refeicoesHoje, meta, avaliacao],
+  );
+
+  const rolarParaOTopo = () => {
+    try {
+      window.scrollTo({ top: 0 });
+    } catch {
+      // jsdom nos testes unitarios nao implementa window.scrollTo
+    }
+  };
+
+  const concluirPassoMeta = (perfil: PerfilNutri) => {
+    setPerfilTemp(perfil);
+    setSetup("modelo");
+    rolarParaOTopo();
+  };
+
+  const concluirEscolhaModelo = (nivel: NivelModelo, refeicoes: RefeicaoInterativa[]) => {
+    const perfilFinal = perfilTemp ?? perfilAtivo;
+    if (!perfilFinal) return;
+    const clonadas = clonarRefeicoes(refeicoes, true);
+    atualizarEstado({
+      ...estado,
+      perfil: perfilFinal,
+      modelo_escolhido: nivel,
+      cardapio_padrao: nivel === "personalizado" ? estado.cardapio_padrao : clonarRefeicoes(clonadas, true),
+      dias: { ...estado.dias, [hoje]: clonadas },
+    });
+    setSetup("nenhum");
+    rolarParaOTopo();
+    toast.success(nivel === "personalizado" ? "Pronto! Monte suas refeições abaixo." : "Base aplicada! Toque em qualquer refeição para editar.");
+  };
+
+  const mudarGramas = (refId: string, itemId: string, gramas: number) => {
+    const prox = refeicoesHoje.map((r) =>
+      r.id === refId ? { ...r, itens: r.itens.map((it) => (it.id === itemId ? { ...it, gramas } : it)) } : r,
+    );
+    gravarRefeicoesHoje(prox);
+  };
+
+  const removerItem = (refId: string, itemId: string) => {
+    const prox = refeicoesHoje.map((r) =>
+      r.id === refId ? { ...r, itens: r.itens.filter((it) => it.id !== itemId) } : r,
+    );
+    gravarRefeicoesHoje(prox);
+  };
+
+  const adicionarAlimento = (refId: string, alimento: AlimentoBase, gramas?: number) => {
+    const novo = criarItemDeAlimento(alimento, gramas ?? alimento.porcao_g, novoId());
+    const prox = refeicoesHoje.map((r) => (r.id === refId ? { ...r, itens: [...r.itens, novo] } : r));
+    gravarRefeicoesHoje(prox);
+  };
+
+  const trocarItem = (refId: string, itemId: string, para: AlimentoBase, gramas?: number) => {
+    const prox = refeicoesHoje.map((r) =>
+      r.id === refId
+        ? {
+            ...r,
+            itens: r.itens.map((it) =>
+              it.id === itemId ? criarItemDeAlimento(para, gramas ?? it.gramas, it.id) : it,
+            ),
+          }
+        : r,
+    );
+    gravarRefeicoesHoje(prox);
+    toast.success(`Trocado para ${para.nome}`);
+  };
+
+  const aplicarTrocaDica = (t: TrocaSugerida) => {
+    trocarItem(t.refeicao_id, t.item_id, t.para_alimento, t.para_gramas);
+  };
+
+  const aplicarAdicaoDica = (a: AdicaoSugerida) => {
+    adicionarAlimento(a.refeicao_id, a.alimento, a.gramas);
+    toast.success(`Adicionado ${a.gramas}g de ${a.alimento.nome} no ${a.refeicao_nome}`);
+  };
+
+  const alternarConcluida = (refId: string) => {
+    const prox = refeicoesHoje.map((r) => (r.id === refId ? { ...r, concluida: !r.concluida } : r));
+    gravarRefeicoesHoje(prox);
+  };
+
+  const adicionarNovaRefeicao = () => {
+    const num = refeicoesHoje.length + 1;
+    const nova: RefeicaoInterativa = {
+      id: novoId(),
+      nome: `Refeição ${num}`,
+      horario: "18:00",
+      peso_meta: 0.15,
+      itens: [],
+      concluida: false,
+    };
+    gravarRefeicoesHoje([...refeicoesHoje, nova]);
+    setEditandoId(nova.id);
+  };
+
+  const excluirRefeicao = (refId: string) => {
+    if (refeicoesHoje.length <= 1) return;
+    gravarRefeicoesHoje(refeicoesHoje.filter((r) => r.id !== refId));
+    toast.success("Refeição removida.");
+  };
+
+  const salvarComoPadrao = () => {
+    atualizarEstado({
+      ...estado,
+      cardapio_padrao: clonarRefeicoes(refeicoesHoje, true),
+      dias: { ...estado.dias, [hoje]: refeicoesHoje },
+    });
+    toast.success("Salvo como seu cardápio padrão pros próximos dias!");
+  };
+
+  const criarAlimentoProprio = (dados: Omit<AlimentoBase, "id" | "proprio">): AlimentoBase => {
+    const criado: AlimentoBase = { ...dados, id: `meu-${novoId()}`, proprio: true };
+    atualizarEstado({ ...estado, meus_alimentos: [criado, ...estado.meus_alimentos] });
+    return criado;
+  };
+
+  const refeicaoAberta = editandoId ? refeicoesHoje.find((r) => r.id === editandoId) ?? null : null;
+  const avalRefeicaoAberta = refeicaoAberta && avaliacao ? avaliacao.por_refeicao[refeicaoAberta.id] ?? null : null;
+
+  return (
+    <div className="flex flex-col gap-3" data-dieta-interativa>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Segmentado<Visao>
+          rotulo="Modo da alimentação"
+          valor={visao}
+          aoMudar={setVisao}
+          opcoes={[
+            { valor: "minha", rotulo: "Minha Dieta" },
+            { valor: "pratos", rotulo: "Pratos prontos" },
+          ]}
+        />
+        {visao === "minha" && setup === "nenhum" && perfilAtivo && (
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setPerfilTemp(perfilAtivo);
+                setSetup("modelo");
+              }}
+              data-dieta-trocar-modelo
+              className="inline-flex h-8 items-center gap-1 rounded-xl border border-linha-2 bg-superficie px-2.5 text-[11.5px] font-semibold text-texto-2 hover:text-texto"
+            >
+              <Layers aria-hidden className="h-3.5 w-3.5" /> Modelos
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPerfilTemp(perfilAtivo);
+                setSetup("meta");
+              }}
+              data-dieta-ajustar-meta
+              className="inline-flex h-8 items-center gap-1 rounded-xl border border-linha-2 bg-superficie px-2.5 text-[11.5px] font-semibold text-texto-2 hover:text-texto"
+            >
+              <Settings2 aria-hidden className="h-3.5 w-3.5" /> Meta
+            </button>
+          </div>
+        )}
+      </div>
+
+      {visao === "pratos" ? (
+        <PratosProntos />
+      ) : setup === "meta" ? (
+        <SetupMeta
+          inicial={perfilTemp ?? perfilAtivo}
+          objetivoSugerido={objetivoInicial}
+          aoContinuar={concluirPassoMeta}
+          aoCancelar={perfilAtivo ? () => setSetup("nenhum") : undefined}
+        />
+      ) : setup === "modelo" && (perfilTemp ?? perfilAtivo) ? (
+        <EscolherModelo
+          perfil={(perfilTemp ?? perfilAtivo)!}
+          meta={calcularMetaCientifica((perfilTemp ?? perfilAtivo)!)}
+          modeloAtual={estado.modelo_escolhido}
+          aoVoltar={() => setSetup("meta")}
+          aoEscolher={concluirEscolhaModelo}
+        />
+      ) : perfilAtivo && meta && avaliacao ? (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-verde/25 bg-verde/10 px-3.5 py-2.5" data-dieta-faixa-objetivo>
+            <span className="text-[12px] text-forte">
+              <b className="text-verde-3">{rotuloObjetivoNutri(perfilAtivo.objetivo)}</b>
+              {perfilAtivo.peso_alvo_kg !== perfilAtivo.peso_atual_kg
+                ? ` · ${perfilAtivo.peso_atual_kg} → ${perfilAtivo.peso_alvo_kg} kg`
+                : ` · ${perfilAtivo.peso_atual_kg} kg`}
+              {meta.semanas_estimadas ? ` (~${meta.semanas_estimadas} sem)` : ""}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setPerfilTemp(perfilAtivo);
+                setSetup("meta");
+              }}
+              className="text-[11px] font-semibold text-verde-3 underline underline-offset-2"
+            >
+              Ajustar
+            </button>
+          </div>
+
+          <CardSemaforo
+            meta={meta}
+            diasTreino={perfilAtivo.dias_treino_semana}
+            avaliacao={avaliacao}
+            dicas={dicas}
+            aoAplicarTroca={aplicarTrocaDica}
+            aoAplicarAdicao={aplicarAdicaoDica}
+          />
+
+          <div className="mt-1 flex items-center justify-between px-1">
+            <span className="text-[13.5px] font-semibold text-texto">Refeições de hoje (toque para editar)</span>
+            <button
+              type="button"
+              onClick={adicionarNovaRefeicao}
+              data-dieta-nova-refeicao-livre
+              className="inline-flex items-center gap-1 text-[12px] font-semibold text-verde-3"
+            >
+              <Plus aria-hidden className="h-3.5 w-3.5" /> Nova
+            </button>
+          </div>
+
+          <div className="flex flex-col gap-2" data-lista-refeicoes-interativas>
+            {refeicoesHoje.map((r) => {
+              const av = avaliacao.por_refeicao[r.id];
+              const resumo =
+                r.itens.length > 0
+                  ? r.itens.map((i) => `${i.nome} (${i.gramas}g)`).join(" · ")
+                  : "Toque para adicionar alimentos";
+              const borda =
+                av?.cor === "vermelho"
+                  ? "border-rosa/40 bg-rosa/5"
+                  : r.itens.length === 0
+                    ? "border-dashed border-ambar/35"
+                    : "";
+              return (
+                <Cartao
+                  key={r.id}
+                  className={`flex items-center gap-3 px-3 py-2.5 ${borda}`}
+                  data-refeicao-interativa={r.id}
+                  data-refeicao-cor={av?.cor ?? "neutro"}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setEditandoId(r.id)}
+                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                  >
+                    <span className="flex h-11 w-11 flex-none items-center justify-center rounded-[14px] border border-linha bg-superficie text-verde-3">
+                      {r.itens.length > 0 ? <Utensils aria-hidden className="h-4 w-4" /> : <ChefHat aria-hidden className="h-4 w-4 text-ambar-3" />}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex flex-wrap items-center justify-between gap-1.5">
+                        <b className="truncate text-[14px] font-semibold text-texto">{r.nome}</b>
+                        {av && <Chip tom={TOM_REF[av.cor]}>● {av.rotulo.toUpperCase()}</Chip>}
+                      </span>
+                      <span className="mt-0.5 block truncate text-[11.5px] text-texto-2">{resumo}</span>
+                      <span className="mt-0.5 block text-[11px] tabular-nums text-texto-3">
+                        <b className={av?.cor === "vermelho" ? "text-rosa-3" : "text-forte"}>{av?.totais.kcal ?? 0} kcal</b>
+                        {r.itens.length > 0 && av
+                          ? ` · ${Math.round(av.totais.proteina_g)}g P · ${Math.round(av.totais.carboidrato_g)}g C · ${Math.round(av.totais.gordura_g)}g G`
+                          : ` · meta ~${av?.meta_kcal ?? 0} kcal`}
+                      </span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={r.concluida ? `Desmarcar ${r.nome}` : `Marcar ${r.nome} como feita`}
+                    aria-pressed={r.concluida}
+                    disabled={r.itens.length === 0}
+                    onClick={() => alternarConcluida(r.id)}
+                    data-refeicao-marcar={r.id}
+                    className={`flex h-8 w-8 flex-none items-center justify-center rounded-full border transition-colors ${
+                      r.concluida
+                        ? "border-verde bg-verde text-fundo"
+                        : r.itens.length === 0
+                          ? "border-linha bg-superficie text-texto-4 opacity-50"
+                          : "border-linha-2 bg-superficie text-texto-2"
+                    }`}
+                  >
+                    <Check aria-hidden className="h-4 w-4" strokeWidth={2.4} />
+                  </button>
+                </Cartao>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap gap-2 pt-1">
+            <Botao
+              variante="g"
+              tamanho="sm"
+              icone={BookmarkCheck}
+              className="flex-1"
+              onClick={salvarComoPadrao}
+              disabled={!avaliacao.tem_alimentos}
+              data-dieta-salvar-padrao
+            >
+              Salvar como meu cardápio padrão
+            </Botao>
+          </div>
+
+          <p className="px-1 pt-0.5 text-[11px] leading-relaxed text-texto-3">
+            Cálculo estimado com base na tabela TACO e Mifflin-St Jeor — não substitui o acompanhamento de um nutricionista.
+          </p>
+
+          <EditorRefeicao
+            refeicao={refeicaoAberta}
+            avaliacao={avalRefeicaoAberta}
+            meusAlimentos={estado.meus_alimentos}
+            aoFechar={() => setEditandoId(null)}
+            aoMudarGramas={mudarGramas}
+            aoRemoverItem={removerItem}
+            aoAdicionarAlimento={adicionarAlimento}
+            aoTrocarItem={trocarItem}
+            aoCriarAlimentoProprio={criarAlimentoProprio}
+            aoExcluirRefeicao={refeicoesHoje.length > 1 ? excluirRefeicao : undefined}
+          />
+        </>
+      ) : null}
+    </div>
+  );
+}
