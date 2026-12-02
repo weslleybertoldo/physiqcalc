@@ -1,5 +1,8 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { calcularMetaCientifica } from "../metaCientifica";
+import { gerarModelosParaObjetivo } from "../modelosProntos";
+import { lerDietaInterativaNuvem, salvarDietaInterativaNuvem } from "../nuvem";
 import { MinhaDieta } from "./MinhaDieta";
 
 vi.mock("@/nutricao/app/ui/PratosProntos", () => ({
@@ -8,9 +11,15 @@ vi.mock("@/nutricao/app/ui/PratosProntos", () => ({
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
+vi.mock("../nuvem", () => ({
+  lerDietaInterativaNuvem: vi.fn(async () => ({ ok: true as const, estado: null, atualizado_em: null })),
+  salvarDietaInterativaNuvem: vi.fn(async () => ({ ok: true as const, atualizado_em: "2026-12-02T13:00:00.000Z" })),
+}));
 
 beforeEach(() => {
   localStorage.clear();
+  vi.mocked(lerDietaInterativaNuvem).mockResolvedValue({ ok: true, estado: null, atualizado_em: null });
+  vi.mocked(salvarDietaInterativaNuvem).mockResolvedValue({ ok: true, atualizado_em: "2026-12-02T13:00:00.000Z" });
 });
 
 describe("MinhaDieta — fluxo completo da Fase 1", () => {
@@ -74,5 +83,39 @@ describe("MinhaDieta — fluxo completo da Fase 1", () => {
     fireEvent.change(document.querySelector("[data-editor-busca]")!, { target: { value: "frango" } });
     fireEvent.click(await screen.findByText("Peito de frango grelhado"));
     expect(Number(document.querySelector("[data-semaforo-kcal]")!.getAttribute("data-semaforo-kcal"))).toBeGreaterThan(200);
+  });
+
+  it("restaura automaticamente da nuvem em aparelho novo sem cair no setup", async () => {
+    const perfil = {
+      objetivo: "emagrecer" as const,
+      sexo: "masculino" as const,
+      idade: 28,
+      altura_cm: 175,
+      peso_atual_kg: 82,
+      peso_alvo_kg: 75,
+      dias_treino_semana: 4,
+      ritmo: "moderado" as const,
+      ciclo_peso_em: "2026-12-02",
+      atualizado_em: "2026-12-02T13:00:00.000Z",
+    };
+    const meta = calcularMetaCientifica(perfil);
+    const modelo = gerarModelosParaObjetivo("emagrecer", meta)[1];
+    vi.mocked(lerDietaInterativaNuvem).mockResolvedValueOnce({
+      ok: true,
+      atualizado_em: "2026-12-02T13:00:00.000Z",
+      estado: {
+        versao: 1,
+        perfil,
+        modelo_escolhido: "normal",
+        cardapio_padrao: modelo.refeicoes,
+        dias: {},
+        meus_alimentos: [],
+        atualizado_em: "2026-12-02T13:00:00.000Z",
+      },
+    });
+
+    render(<MinhaDieta userId="u-aparelho-novo" />);
+    await waitFor(() => expect(document.querySelector("[data-card-semaforo]")).not.toBeNull());
+    expect(document.querySelector('[data-dieta-nuvem-status="sincronizado"]')).not.toBeNull();
   });
 });

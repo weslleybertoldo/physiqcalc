@@ -171,4 +171,6 @@ export interface EstadoDietaInterativa {
   dias: Record<string, RefeicaoInterativa[]>;
   /** Alimentos próprios criados pelo aluno neste modo. */
   meus_alimentos: AlimentoBase[];
+  /** Timestamp ISO da última edição local ou sincronizada na nuvem (Fase 1B). */
+  atualizado_em?: string;
 }
