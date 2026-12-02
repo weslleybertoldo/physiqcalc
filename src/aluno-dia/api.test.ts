@@ -49,6 +49,10 @@ const PORTAS: Record<string, [unknown[], string]> = {
   excluirReceita: [[A], "receita_excluir"],
   profSalvarRotina: [[A, null, { nome: "Remédio", tipo: "remedio" }], "prof_rotina_salvar"],
   profArquivarRotina: [[A, B], "prof_rotina_arquivar"],
+  lerMeuSono: [["2026-09-13", HOJE], "ler:sono"],
+  salvarSono: [[{ data_noite: HOJE, minutos_dormidos: 450, qualidade: 4, origem: "manual", dispositivo: null, passos_dia: 8000 }], "sono_salvar"],
+  sincronizarSonoLote: [[[{ data_noite: HOJE, minutos_dormidos: 460, origem: "health_connect", dispositivo: "Samsung Health", passos_dia: 8200 }]], "sono_sincronizar"],
+  excluirSono: [[HOJE], "sono_excluir"],
 };
 
 beforeEach(() => {
