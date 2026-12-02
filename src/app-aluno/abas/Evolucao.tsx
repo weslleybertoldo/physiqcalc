@@ -14,6 +14,7 @@ import { SheetAvaliacoes } from "@/evolucao/ui/SheetAvaliacoes";
 import { SheetComparar } from "@/evolucao/ui/SheetComparar";
 import { SheetComposicao } from "@/evolucao/ui/SheetComposicao";
 import { useEvolucaoDoAluno, type EstadoEvolucao } from "@/evolucao/useEvolucaoDoAluno";
+import { HistoricoSonoEvolucao } from "@/sono/ui/HistoricoSonoEvolucao";
 import { Botao } from "@/ui/premium/Botao";
 import { Cartao } from "@/ui/premium/Cartao";
 import { Esqueleto, EstadoErro, EstadoSemInternet, EstadoVazio } from "@/ui/premium/Estados";
@@ -145,7 +146,8 @@ export default function Evolucao() {
       )}
 
       {ev.fase === "pronto" && serie && dados && dados.vazia && (
-        <div data-evolucao-vazia>
+        <div data-evolucao-vazia className="flex flex-col gap-3">
+          <HistoricoSonoEvolucao />
           <EstadoVazio
             icone={ChartLine}
             titulo="Sua evolução aparece aqui"
@@ -180,6 +182,7 @@ export default function Evolucao() {
           )}
           {dados.ultima && <CartaoUltimaAvaliacao av={dados.ultima} aoVer={() => setVer(dados.ultima)} />}
           <CartaoFotos sessao={serie.sessoes[0] ?? null} total={serie.fotos.length} aoComparar={() => setFolha("comparar")} />
+          <HistoricoSonoEvolucao />
         </div>
       )}
 

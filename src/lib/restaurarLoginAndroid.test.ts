@@ -30,9 +30,9 @@ describe("restaurar-login no Android", () => {
     expect(ler(PLUGIN)).toContain('@CapacitorPlugin(name = "RestaurarLogin")');
   });
 
-  it("o manifesto: a consulta SÓ do Play services (sem QUERY_ALL_PACKAGES) e o allowBackup continua false", () => {
+  it("o manifesto: a consulta SÓ do Play services e Health Connect (sem QUERY_ALL_PACKAGES) e o allowBackup continua false", () => {
     const manifesto = ler("android/app/src/main/AndroidManifest.xml");
-    expect(manifesto).toMatch(/<queries>\s*<package android:name="com\.google\.android\.gms" \/>\s*<\/queries>/);
+    expect(manifesto).toMatch(/<queries>[\s\S]*<package android:name="com\.google\.android\.gms" \/>[\s\S]*<package android:name="com\.google\.android\.apps\.healthdata" \/>[\s\S]*<\/queries>/);
     expect(manifesto).not.toMatch(/<uses-permission[^>]*QUERY_ALL_PACKAGES/);
     expect(manifesto).toContain('android:allowBackup="false"');
     // o androidx.biometric (dependência do credentials 1.6.0) não traz permissão nova: o app não usa biometria

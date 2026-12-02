@@ -18,10 +18,11 @@ const SQL = [
   "20261012210000_wa2_rotinas.sql",
   "20261012220000_wa3_dieta_livre.sql",
   "20261202130000_dieta_interativa_nuvem.sql",
+  "20261202150000_sono_aluno.sql",
 ]
   .map((f) => readFileSync(resolve(__dirname, "../../supabase-principal/migrations", f), "utf-8")).join("\n");
 /** As funções de LGPD da wa3 e gatilhos de limpeza não são da aluno-dia. */
-const DA_LGPD = new Set(["exportar_dados_aluno", "excluir_dados_aluno", "excluir_conta_profissional", "dieta_interativa_auth_mudou"]);
+const DA_LGPD = new Set(["exportar_dados_aluno", "excluir_dados_aluno", "excluir_conta_profissional", "dieta_interativa_auth_mudou", "sono_aluno_auth_mudou"]);
 
 function parametros(funcao: string): string[] {
   const m = new RegExp(`create or replace function \\{schema\\}\\.${funcao}\\(([^)]*)\\)`).exec(SQL);
@@ -32,6 +33,7 @@ function parametros(funcao: string): string[] {
 /** Um corpo VÁLIDO de cada leitura e de cada gravação (o que os clientes mandam). */
 const VALIDOS: Record<string, Record<string, unknown>> = {
   "ler:rotinas": { acao: "ler", q: "rotinas", de: HOJE, ate: HOJE },
+  "ler:sono": { acao: "ler", q: "sono", de: "2026-09-13", ate: HOJE },
   "ler:dia": { acao: "ler", q: "dia", dia: HOJE },
   "ler:biblioteca": { acao: "ler", q: "biblioteca" },
   "ler:alimentos": { acao: "ler", q: "alimentos", termo: "arroz", pagina: 0 },
@@ -53,6 +55,9 @@ const VALIDOS: Record<string, Record<string, unknown>> = {
   receita_salvar: { acao: "receita_salvar", id: null, dados: { nome: "Vitamina", porcoes: 2, itens: [{ alimento_id: A, quantidade_g: 200 }, { aluno_alimento_id: B, quantidade_g: 100 }] } },
   receita_excluir: { acao: "receita_excluir", id: A },
   dieta_interativa_salvar: { acao: "dieta_interativa_salvar", estado: { versao: 1, perfil: null, modelo_escolhido: null, cardapio_padrao: null, dias: {} } },
+  sono_salvar: { acao: "sono_salvar", data_noite: HOJE, minutos_dormidos: 450, qualidade: 4, origem: "manual", dispositivo: null, passos_dia: 7500 },
+  sono_sincronizar: { acao: "sono_sincronizar", itens: [{ data_noite: HOJE, minutos_dormidos: 465, origem: "health_connect", dispositivo: "Samsung Health", passos_dia: 8200 }] },
+  sono_excluir: { acao: "sono_excluir", data_noite: HOJE },
   prof_rotina_salvar: { acao: "prof_rotina_salvar", aluno: A, id: null, dados: { nome: "Remédio", tipo: "remedio", horario: "20:00", lembrete: true } },
   prof_rotina_arquivar: { acao: "prof_rotina_arquivar", aluno: A, id: B },
 };
