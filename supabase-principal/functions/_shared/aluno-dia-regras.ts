@@ -36,6 +36,7 @@ export const LEITURAS = {
   dia: { modulo: "dieta", rpc: "meu_dia" },
   biblioteca: { modulo: "dieta", rpc: "meus_alimentos" },
   alimentos: { modulo: "dieta", rpc: "buscar_alimentos_do_aluno" },
+  dieta_interativa: { modulo: "dieta", rpc: "minha_dieta_interativa" },
   aluno_rotinas: { modulo: "profissional", rpc: "rotinas_do_aluno" },
   aluno_dia: { modulo: "profissional", rpc: "dia_do_aluno" },
 } as const;
@@ -56,6 +57,7 @@ export const ACOES = {
   alimento_excluir: { modulo: "dieta", rpc: "meu_alimento_excluir" },
   receita_salvar: { modulo: "dieta", rpc: "minha_receita_salvar" },
   receita_excluir: { modulo: "dieta", rpc: "minha_receita_excluir" },
+  dieta_interativa_salvar: { modulo: "dieta", rpc: "dieta_interativa_salvar" },
   prof_rotina_salvar: { modulo: "profissional", rpc: "rotina_prof_salvar" },
   prof_rotina_arquivar: { modulo: "profissional", rpc: "rotina_prof_arquivar" },
 } as const;
@@ -251,6 +253,34 @@ export function dadosDaReceita(v: unknown, criar: boolean): Lido<Corpo> {
   return certo(s);
 }
 
+/** O estado da Dieta Interativa (Fase 1B): objeto versao=1 com perfil/modelo/cardapio_padrao/dias (até 35 dias, ≤ 250 KB). */
+export function dadosDaDietaInterativa(v: unknown): Lido<Corpo> {
+  if (!ehObjeto(v) || v.versao !== 1) return ruim("estado");
+  if (v.perfil !== null && !ehObjeto(v.perfil)) return ruim("estado");
+  if (v.modelo_escolhido !== null && typeof v.modelo_escolhido !== "string") return ruim("estado");
+  if (v.cardapio_padrao !== null && !Array.isArray(v.cardapio_padrao)) return ruim("estado");
+  if (!ehObjeto(v.dias)) return ruim("estado");
+  const chavesDias = Object.keys(v.dias);
+  if (chavesDias.length > 40) return ruim("estado");
+  for (const k of chavesDias) {
+    if (!ehData(k) || !Array.isArray(v.dias[k])) return ruim("estado");
+  }
+  const limpo: Corpo = {
+    versao: 1,
+    perfil: v.perfil,
+    modelo_escolhido: v.modelo_escolhido,
+    cardapio_padrao: v.cardapio_padrao,
+    dias: v.dias,
+    meus_alimentos: Array.isArray(v.meus_alimentos) ? v.meus_alimentos.slice(0, 100) : [],
+  };
+  if (typeof v.atualizado_em === "string" && v.atualizado_em.length <= 40) {
+    limpo.atualizado_em = v.atualizado_em;
+  }
+  const bytes = new TextEncoder().encode(JSON.stringify(limpo)).length;
+  if (bytes > 250_000) return { ok: false, erro: "corpo_grande", campo: "estado" };
+  return certo(limpo);
+}
+
 // ───────────────────────── o pedido inteiro ─────────────────────────
 function leitura(c: Corpo): Lido<PedidoDoAlunoDia> {
   const q = c.q;
@@ -268,6 +298,7 @@ function leitura(c: Corpo): Lido<PedidoDoAlunoDia> {
       return d.ok === false ? d : certo({ ...base, args: { p_dia: d.valor } });
     }
     case "biblioteca":
+    case "dieta_interativa":
       return certo({ ...base, args: {} });
     case "alimentos": {
       if (!textoNoTamanho(c.termo, 0, LIMITES.termo)) return ruim("termo");
@@ -354,6 +385,10 @@ function gravacao(acao: AcaoDoAlunoDia, c: Corpo): Lido<PedidoDoAlunoDia> {
       if (id.ok === false) return id;
       const dados = dadosDaReceita(c.dados, id.valor === null);
       return dados.ok === false ? dados : com({ p_id: id.valor, p_dados: dados.valor });
+    }
+    case "dieta_interativa_salvar": {
+      const est = dadosDaDietaInterativa(c.estado);
+      return est.ok === false ? est : com({ p_estado: est.valor });
     }
     case "prof_rotina_salvar": {
       const aluno = idObrigatorio(c, "aluno");

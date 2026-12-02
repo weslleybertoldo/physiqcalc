@@ -1,6 +1,6 @@
-// Physiq — Fase 1: experiência completa de Minha Dieta Interativa (meta científica + 3 modelos prontos + montar do zero + semáforo + dicas em tempo real).
-import { useMemo, useState } from "react";
-import { BookmarkCheck, Check, ChefHat, Layers, Plus, Settings2, Utensils } from "lucide-react";
+// Physiq — Fase 1 / 1B: experiência completa de Minha Dieta Interativa (meta científica + 3 modelos prontos + montar do zero + semáforo + dicas + sincronização em nuvem).
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BookmarkCheck, Check, ChefHat, Cloud, CloudOff, Layers, Plus, Settings2, Utensils } from "lucide-react";
 import { toast } from "sonner";
 import { novoId } from "@/lib/novoId";
 import { PratosProntos } from "@/nutricao/app/ui/PratosProntos";
@@ -12,7 +12,8 @@ import { criarItemDeAlimento } from "../alimentosBase";
 import { gerarDicasDoDia } from "../dicas";
 import { calcularMetaCientifica, rotuloObjetivoNutri } from "../metaCientifica";
 import { criarRefeicoesVazias } from "../modelosProntos";
-import { clonarRefeicoes, hojeLocalISO, lerEstadoDieta, salvarEstadoDieta } from "../persistencia";
+import { lerDietaInterativaNuvem, salvarDietaInterativaNuvem } from "../nuvem";
+import { clonarRefeicoes, hojeLocalISO, lerEstadoDieta, mesclarEstadosDieta, salvarEstadoDieta } from "../persistencia";
 import { avaliarDiaInterativo } from "../semaforo";
 import type {
   AdicaoSugerida,
@@ -32,6 +33,7 @@ import { SetupMeta } from "./SetupMeta";
 
 type Visao = "minha" | "pratos";
 type TelaSetup = "nenhum" | "meta" | "modelo";
+type StatusNuvem = "carregando" | "sincronizado" | "salvando" | "offline";
 
 const TOM_REF: Record<CorSemaforo, TomChip> = { verde: "n", amarelo: "a", vermelho: "r", neutro: "g" };
 
@@ -48,10 +50,114 @@ export function MinhaDieta({
   const [setup, setSetup] = useState<TelaSetup>(() => (estado.perfil ? "nenhum" : "meta"));
   const [perfilTemp, setPerfilTemp] = useState<PerfilNutri | null>(estado.perfil);
   const [editandoId, setEditandoId] = useState<string | null>(null);
+  const [statusNuvem, setStatusNuvem] = useState<StatusNuvem>("carregando");
+
+  const estadoRef = useRef(estado);
+  estadoRef.current = estado;
+  const pendenteRef = useRef<EstadoDietaInterativa | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const montadoRef = useRef(true);
+
+  const enviarParaNuvem = useCallback(
+    async (alvo: EstadoDietaInterativa) => {
+      pendenteRef.current = null;
+      if (montadoRef.current) setStatusNuvem("salvando");
+      const r = await salvarDietaInterativaNuvem(alvo);
+      if (!montadoRef.current) return;
+      if (r.ok) {
+        if (r.atualizado_em && estadoRef.current.atualizado_em === alvo.atualizado_em) {
+          const comTs = { ...estadoRef.current, atualizado_em: r.atualizado_em };
+          salvarEstadoDieta(userId, comTs);
+        }
+        setStatusNuvem("sincronizado");
+      } else {
+        pendenteRef.current = alvo;
+        setStatusNuvem("offline");
+      }
+    },
+    [userId],
+  );
+
+  const agendarEnvioNuvem = useCallback(
+    (alvo: EstadoDietaInterativa) => {
+      pendenteRef.current = alvo;
+      setStatusNuvem("salvando");
+      if (timerRef.current) clearTimeout(timerRef.current);
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null;
+        if (pendenteRef.current) void enviarParaNuvem(pendenteRef.current);
+      }, 800);
+    },
+    [enviarParaNuvem],
+  );
+
+  // Sincronização inicial ao abrir a aba (ou trocar de usuário): instantâneo do cache local + mescla silenciosa com a nuvem.
+  useEffect(() => {
+    montadoRef.current = true;
+    let cancelado = false;
+    const localInicial = lerEstadoDieta(userId);
+    setEstado(localInicial);
+    setSetup(localInicial.perfil ? "nenhum" : "meta");
+    setPerfilTemp(localInicial.perfil);
+
+    void (async () => {
+      const r = await lerDietaInterativaNuvem();
+      if (cancelado || !montadoRef.current) return;
+      if (!r.ok) {
+        setStatusNuvem("offline");
+        return;
+      }
+      const mescla = mesclarEstadosDieta(estadoRef.current, r.estado);
+      if (mescla.mudouLocal) {
+        const salvo = salvarEstadoDieta(userId, mescla.estado);
+        setEstado(salvo);
+        if (salvo.perfil) {
+          setPerfilTemp(salvo.perfil);
+          setSetup((atual) => (atual === "meta" && !estadoRef.current.perfil ? "nenhum" : atual));
+        }
+      }
+      if (mescla.precisaSubirNuvem) {
+        void enviarParaNuvem(mescla.estado);
+      } else {
+        setStatusNuvem("sincronizado");
+      }
+    })();
+
+    const aoOcultar = () => {
+      if (document.visibilityState === "hidden" && pendenteRef.current) {
+        if (timerRef.current) {
+          clearTimeout(timerRef.current);
+          timerRef.current = null;
+        }
+        void enviarParaNuvem(pendenteRef.current);
+      }
+    };
+    const aoVoltarOnline = () => {
+      if (pendenteRef.current) void enviarParaNuvem(pendenteRef.current);
+    };
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", aoOcultar);
+    if (typeof window !== "undefined") window.addEventListener("online", aoVoltarOnline);
+
+    return () => {
+      cancelado = true;
+      montadoRef.current = false;
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      if (pendenteRef.current) {
+        void salvarDietaInterativaNuvem(pendenteRef.current);
+        pendenteRef.current = null;
+      }
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", aoOcultar);
+      if (typeof window !== "undefined") window.removeEventListener("online", aoVoltarOnline);
+    };
+  }, [userId, enviarParaNuvem]);
 
   const atualizarEstado = (proximo: EstadoDietaInterativa) => {
-    setEstado(proximo);
-    salvarEstadoDieta(userId, proximo);
+    const comTimestamp = salvarEstadoDieta(userId, { ...proximo, atualizado_em: new Date().toISOString() });
+    setEstado(comTimestamp);
+    agendarEnvioNuvem(comTimestamp);
   };
 
   const refeicoesHoje: RefeicaoInterativa[] = useMemo(() => {
@@ -209,7 +315,25 @@ export function MinhaDieta({
           ]}
         />
         {visao === "minha" && setup === "nenhum" && perfilAtivo && (
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {statusNuvem === "offline" ? (
+              <button
+                type="button"
+                onClick={() => void enviarParaNuvem(pendenteRef.current ?? estadoRef.current)}
+                data-dieta-nuvem-status="offline"
+                className="inline-flex h-8 items-center gap-1 rounded-xl border border-ambar/40 bg-ambar/10 px-2.5 text-[11px] font-semibold text-ambar-3"
+              >
+                <CloudOff aria-hidden className="h-3.5 w-3.5" /> Tentar nuvem
+              </button>
+            ) : (
+              <span
+                data-dieta-nuvem-status={statusNuvem}
+                className="inline-flex h-8 items-center gap-1 rounded-xl border border-linha bg-superficie px-2.5 text-[11px] font-medium text-texto-3"
+              >
+                <Cloud aria-hidden className={`h-3.5 w-3.5 ${statusNuvem === "sincronizado" ? "text-verde-3" : "text-texto-3"}`} />
+                {statusNuvem === "salvando" ? "Salvando…" : statusNuvem === "sincronizado" ? "Na nuvem" : "Sincronizando…"}
+              </span>
+            )}
             <button
               type="button"
               onClick={() => {

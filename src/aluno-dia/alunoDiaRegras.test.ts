@@ -14,10 +14,14 @@ import {
 const A = "11111111-1111-4111-8111-111111111111";
 const B = "22222222-2222-4222-8222-222222222222";
 const HOJE = "2026-10-13";
-const SQL = ["20261012210000_wa2_rotinas.sql", "20261012220000_wa3_dieta_livre.sql"]
+const SQL = [
+  "20261012210000_wa2_rotinas.sql",
+  "20261012220000_wa3_dieta_livre.sql",
+  "20261202130000_dieta_interativa_nuvem.sql",
+]
   .map((f) => readFileSync(resolve(__dirname, "../../supabase-principal/migrations", f), "utf-8")).join("\n");
-/** As funções de LGPD da wa3 (geradas com o corpo vivo, em maiúsculas) não são da aluno-dia. */
-const DA_LGPD = new Set(["exportar_dados_aluno", "excluir_dados_aluno", "excluir_conta_profissional"]);
+/** As funções de LGPD da wa3 e gatilhos de limpeza não são da aluno-dia. */
+const DA_LGPD = new Set(["exportar_dados_aluno", "excluir_dados_aluno", "excluir_conta_profissional", "dieta_interativa_auth_mudou"]);
 
 function parametros(funcao: string): string[] {
   const m = new RegExp(`create or replace function \\{schema\\}\\.${funcao}\\(([^)]*)\\)`).exec(SQL);
@@ -31,6 +35,7 @@ const VALIDOS: Record<string, Record<string, unknown>> = {
   "ler:dia": { acao: "ler", q: "dia", dia: HOJE },
   "ler:biblioteca": { acao: "ler", q: "biblioteca" },
   "ler:alimentos": { acao: "ler", q: "alimentos", termo: "arroz", pagina: 0 },
+  "ler:dieta_interativa": { acao: "ler", q: "dieta_interativa" },
   "ler:aluno_rotinas": { acao: "ler", q: "aluno_rotinas", aluno: A, de: "2026-10-07", ate: HOJE },
   "ler:aluno_dia": { acao: "ler", q: "aluno_dia", aluno: A, de: "2026-09-13", ate: HOJE },
   rotina_salvar: { acao: "rotina_salvar", id: null, dados: { nome: "Creatina", detalhe: "5 g", tipo: "suplemento", horario: "08:00", dias_semana: [1, 2, 3, 4, 5, 6, 7], lembrete: true } },
@@ -47,6 +52,7 @@ const VALIDOS: Record<string, Record<string, unknown>> = {
   alimento_excluir: { acao: "alimento_excluir", id: A },
   receita_salvar: { acao: "receita_salvar", id: null, dados: { nome: "Vitamina", porcoes: 2, itens: [{ alimento_id: A, quantidade_g: 200 }, { aluno_alimento_id: B, quantidade_g: 100 }] } },
   receita_excluir: { acao: "receita_excluir", id: A },
+  dieta_interativa_salvar: { acao: "dieta_interativa_salvar", estado: { versao: 1, perfil: null, modelo_escolhido: null, cardapio_padrao: null, dias: {} } },
   prof_rotina_salvar: { acao: "prof_rotina_salvar", aluno: A, id: null, dados: { nome: "Remédio", tipo: "remedio", horario: "20:00", lembrete: true } },
   prof_rotina_arquivar: { acao: "prof_rotina_arquivar", aluno: A, id: B },
 };

@@ -3,6 +3,7 @@ import { ALIMENTOS_BASE, buscarAlimentosBase, criarItemDeAlimento, MAPA_ALIMENTO
 import { gerarDicasDoDia } from "./dicas";
 import { calcularMetaCientifica, calcularTMB } from "./metaCientifica";
 import { criarRefeicoesVazias, gerarModelosParaObjetivo } from "./modelosProntos";
+import { estadoInicialDieta, mesclarEstadosDieta } from "./persistencia";
 import { avaliarDiaInterativo } from "./semaforo";
 import type { ObjetivoNutri, PerfilNutri } from "./tipos";
 
@@ -121,5 +122,39 @@ describe("Fase 1 — motor científico da Dieta Interativa", () => {
     expect(buscarAlimentosBase("pao", "carboidrato").some((a) => a.id === "pao-frances")).toBe(true);
     expect(buscarAlimentosBase("feijao", "todos").some((a) => a.id === "feijao-carioca")).toBe(true);
     expect(buscarAlimentosBase("", "fruta").every((a) => a.categoria === "fruta")).toBe(true);
+  });
+
+  it("mesclarEstadosDieta: sincroniza aparelho novo, sobe dados locais antigos e preserva dias históricos", () => {
+    const vazio = estadoInicialDieta();
+    const meta = calcularMetaCientifica(PERFIL_BASE);
+    const modelo = gerarModelosParaObjetivo("emagrecer", meta)[1];
+    const nuvemAntiga = {
+      ...vazio,
+      perfil: PERFIL_BASE,
+      modelo_escolhido: "normal" as const,
+      cardapio_padrao: modelo.refeicoes,
+      dias: { "2026-12-01": modelo.refeicoes },
+      atualizado_em: "2026-12-02T10:00:00.000Z",
+    };
+
+    const r1 = mesclarEstadosDieta(vazio, nuvemAntiga);
+    expect(r1.mudouLocal).toBe(true);
+    expect(r1.precisaSubirNuvem).toBe(false);
+    expect(r1.estado.perfil?.peso_atual_kg).toBe(84);
+
+    const r2 = mesclarEstadosDieta(nuvemAntiga, null);
+    expect(r2.mudouLocal).toBe(false);
+    expect(r2.precisaSubirNuvem).toBe(true);
+
+    const localMaisNovo = {
+      ...nuvemAntiga,
+      perfil: { ...PERFIL_BASE, peso_atual_kg: 80 },
+      dias: { "2026-12-02": modelo.refeicoes },
+      atualizado_em: "2026-12-02T12:00:00.000Z",
+    };
+    const r3 = mesclarEstadosDieta(localMaisNovo, nuvemAntiga);
+    expect(r3.estado.perfil?.peso_atual_kg).toBe(80);
+    expect(Object.keys(r3.estado.dias).sort()).toEqual(["2026-12-01", "2026-12-02"]);
+    expect(r3.precisaSubirNuvem).toBe(true);
   });
 });
