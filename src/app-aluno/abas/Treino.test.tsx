@@ -369,3 +369,46 @@ describe("aba Treino — o treino minimizado", () => {
     expect(await screen.findByText("Treino finalizado!")).toBeInTheDocument();
   });
 });
+
+describe("botão + no topo da aba Treino (fora do menu do treino)", () => {
+  it("com treino no dia: tocar no + ao lado do calendário abre a lista de treinos e adiciona outro slot sem precisar abrir Opções", async () => {
+    comTreino();
+    h.estado.dados.grupos = [
+      { id: "g1", nome: "Peito e Tríceps" },
+      { id: "g2", nome: "Costas e Bíceps" },
+    ];
+    h.db.execute.mockClear();
+    abrir();
+    const botaoMais = await screen.findByRole("button", { name: "Adicionar treino neste dia" });
+    expect(botaoMais).toHaveAttribute("data-treino-adicionar");
+    fireEvent.click(botaoMais);
+    expect(await screen.findByText("Adicionar treino no dia")).toBeInTheDocument();
+    expect(screen.queryByText("Sem treino neste dia (descanso)")).toBeNull();
+    fireEvent.click(await screen.findByText("Costas e Bíceps"));
+    await waitFor(() =>
+      expect(h.db.execute).toHaveBeenCalledWith(
+        expect.stringContaining("INSERT INTO tb_treino_dia_override"),
+        expect.arrayContaining(["u1", "2026-10-01", 1, "g2", null]),
+      ),
+    );
+  });
+
+  it("em dia sem treino: o botão + também aparece no topo e adiciona o treino no slot 0", async () => {
+    h.estado.dados = {
+      perfil: [{ nome: "Rafa" }],
+      grupos: [{ id: "g2", nome: "Costas e Bíceps" }],
+    };
+    h.db.execute.mockClear();
+    abrir();
+    const botaoMais = await screen.findByRole("button", { name: "Adicionar treino neste dia" });
+    fireEvent.click(botaoMais);
+    expect(await screen.findByText("Adicionar treino no dia")).toBeInTheDocument();
+    fireEvent.click(await screen.findByText("Costas e Bíceps"));
+    await waitFor(() =>
+      expect(h.db.execute).toHaveBeenCalledWith(
+        expect.stringContaining("INSERT INTO tb_treino_dia_override"),
+        expect.arrayContaining(["u1", "2026-10-01", 0, "g2", null]),
+      ),
+    );
+  });
+});
