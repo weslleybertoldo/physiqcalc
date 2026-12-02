@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { usePowerSync, useStatus } from "@powersync/react";
-import { CalendarDays, LayoutDashboard } from "lucide-react";
+import { CalendarDays, LayoutDashboard, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import { buildTreinoResumo, type TreinoResumo } from "@/lib/treinoResumo";
@@ -248,6 +248,13 @@ function TreinoAberto({ userId }: { userId: string }) {
         <div className="flex items-center gap-2">
           {pilula}
           {profissional && <BotaoIcone icone={LayoutDashboard} rotulo="Painel" onClick={abrirPainel} data-treino-painel />}
+          <BotaoIcone
+            icone={Plus}
+            rotulo="Adicionar treino neste dia"
+            onClick={() => setAlterar({ modo: "adicionar", slot_idx: -1 })}
+            disabled={primeiroSync}
+            data-treino-adicionar
+          />
           <BotaoIcone icone={CalendarDays} rotulo="Histórico" onClick={() => setParams((q) => { const n = new URLSearchParams(q); n.set("ver", "historico"); return n; })} data-treino-historico />
         </div>
       </div>
