@@ -108,3 +108,40 @@ export const excluirReceita = (id: string) => chamar<{ ok: true }>("receita_excl
 export const profSalvarRotina = (aluno: string, id: string | null, dados: DadosDaRotina) =>
   chamar<{ ok: true; rotina: Rotina }>("prof_rotina_salvar", { aluno, id, dados });
 export const profArquivarRotina = (aluno: string, id: string) => chamar<{ ok: true }>("prof_rotina_arquivar", { aluno, id });
+
+// ───────────────────────── sono (Fase 3: manual 1-toque + Health Connect) ─────────────────────────
+export interface RegistroSonoApi {
+  data_noite: string;
+  minutos_dormidos: number;
+  qualidade: number | null;
+  origem: "manual" | "health_connect" | "healthkit";
+  dispositivo: string | null;
+  passos_dia: number | null;
+  atualizado_em: string;
+}
+export interface MeuSonoApi {
+  registros: RegistroSonoApi[];
+  resumo: {
+    noites: number;
+    media_minutos: number | null;
+    media_passos: number | null;
+    meta_minutos: number;
+  };
+}
+export const lerMeuSono = (de: string, ate: string) => ler<MeuSonoApi>("sono", { de, ate });
+export const salvarSono = (dados: {
+  data_noite: string;
+  minutos_dormidos: number;
+  qualidade?: number | null;
+  origem?: "manual" | "health_connect" | "healthkit";
+  dispositivo?: string | null;
+  passos_dia?: number | null;
+}) => chamar<{ ok: true; registro: RegistroSonoApi }>("sono_salvar", dados);
+export const sincronizarSonoLote = (itens: Array<{
+  data_noite: string;
+  minutos_dormidos: number;
+  origem?: "health_connect" | "healthkit";
+  dispositivo?: string | null;
+  passos_dia?: number | null;
+}>) => chamar<{ ok: true; sincronizados: number }>("sono_sincronizar", { itens });
+export const excluirSono = (data_noite: string) => chamar<{ ok: true }>("sono_excluir", { data_noite });

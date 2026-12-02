@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Health Connect SDK exige minSdk 26; mantemos minSdk 24 no app e protegemos todas as chamadas com SDK_INT >= 26 -->
+    <uses-sdk tools:overrideLibrary="androidx.health.connect.client" />
+
     <application
         android:allowBackup="false"
         android:fullBackupContent="false"
@@ -23,6 +26,11 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- Health Connect (Android 13 e anteriores): exibe explicação de privacidade do app -->
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
             </intent-filter>
 
             <!-- Deep link para capturar o redirect do OAuth (Google login) -->
@@ -58,6 +66,18 @@
 
         </activity>
 
+        <!-- Health Connect (Android 14+): exigido pela plataforma para mostrar uso das permissões de saúde -->
+        <activity-alias
+            android:name="ViewPermissionUsageActivity"
+            android:exported="true"
+            android:targetActivity=".MainActivity"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity-alias>
+
         <!-- Foreground Service do timer de descanso (som em background) -->
         <service
             android:name=".TimerForegroundService"
@@ -92,6 +112,10 @@
          volta). No Android 11+ outro pacote só é visível com a consulta declarada — esta é só a do Play services (sem QUERY_ALL_PACKAGES). -->
     <queries>
         <package android:name="com.google.android.gms" />
+        <package android:name="com.google.android.apps.healthdata" />
+        <intent>
+            <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+        </intent>
     </queries>
     <!-- restaurar-login: o androidx.credentials 1.6.0 puxa o androidx.biometric 1.1.0, que declara estas 2 permissões. O Physiq não usa
          biometria (a chave de volta nunca pede a verificação da pessoa: UV = 0, medido na fase 0) — saem do app (o mínimo necessário). -->
@@ -112,4 +136,7 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Salvar imagem na galeria só precisa de permissão no Android 9- (API 28-); no 10+ é scoped storage -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <!-- Fase 3: leitura opcional de sono e passos pelo Google Health Connect (somente com autorização explícita do usuário) -->
+    <uses-permission android:name="android.permission.health.READ_SLEEP" />
+    <uses-permission android:name="android.permission.health.READ_STEPS" />
 </manifest>

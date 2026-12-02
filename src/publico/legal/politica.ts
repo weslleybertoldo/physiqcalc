@@ -97,6 +97,7 @@ Neste texto, "Physiq" e "nós" são quem oferece o aplicativo.
 | Avaliações | dobras, medidas, composição corporal e fotos de avaliação (frente, costas e laterais) | acompanhar a evolução com o profissional |
 | Alimentação | plano alimentar, refeições marcadas, metas, as fotos e comentários do diário alimentar e, quando o nutricionista libera a dieta, o que você muda no seu dia: os alimentos que você põe e tira, as refeições extras e os alimentos e receitas que você cria | acompanhar a dieta com o nutricionista |
 | Rotinas e lembretes | nome, dose, tipo (suplemento, remédio, hábito ou outro), horário, dias da semana, quem criou, o que você marcou como feito e o histórico de mudanças, inclusive das rotinas apagadas | lembrar você no horário e mostrar as rotinas a você e aos seus profissionais |
+| Sono e passos | horas dormidas por noite, qualidade do sono, quantidade de passos do dia e o nome do aplicativo ou relógio de origem (registrados por você ou lidos do Google Health Connect no Android quando você autoriza) | acompanhar a sua recuperação na evolução e nos relatórios do app |
 | Prontuário e pré-consulta | anamnese, antropometria, exames, gestação, as anotações clínicas do nutricionista e as respostas da pré-consulta | o atendimento do nutricionista |
 | Agenda e pagamentos ao profissional | consultas, mensalidades, cobranças, comprovantes de Pix e recibos | o profissional organizar o atendimento e receber |
 | Pagamentos ao Physiq | plano, valor, situação, vencimento e o identificador do pagamento no Mercado Pago ou do pedido na Google Play (o número do cartão não passa pelo Physiq) | cobrar o plano do profissional e o plano do app |
@@ -118,7 +119,10 @@ Estes são **dados pessoais sensíveis** (LGPD, art. 5º, II, e art. 11):
 - anamnese, prontuário, exames e gestação;
 - a alimentação e o diário, inclusive o que você muda na dieta do seu dia;
 - as rotinas, como remédios e suplementos, e o que você marcou como feito;
+- o sono e os passos registrados por você ou importados do Google Health Connect no Android;
 - as respostas de saúde da pré-consulta.
+
+Quando você autoriza a conexão com o **Google Health Connect** no Android, o Physiq lê apenas as permissões que você conceder (sono e passos) para mostrar seu histórico de recuperação no app. O uso e a transferência de informações recebidas do Health Connect seguem a Política de Permissões do Google Play, incluindo os requisitos de Uso Limitado: esses dados não são vendidos, não são usados para publicidade nem compartilhados com terceiros fora dos operadores técnicos essenciais da seção 7. Você pode revogar a permissão a qualquer momento nas configurações do Google Health Connect ou apagar seus registros dentro do app.
 
 Eles servem só ao seu acompanhamento e às funções do app que você usa. Nunca são usados para publicidade, nem compartilhados para
 obter vantagem econômica (art. 11, § 4º).

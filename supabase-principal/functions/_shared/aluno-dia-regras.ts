@@ -25,7 +25,9 @@ export const LIMITES = {
   rotinaNome: [1, 60], detalhe: 120, extraNome: [1, 40], alimentoNome: [1, 80], receitaNome: [1, 80],
   gramas: [0.01, 9999.99], porcoesDoDia: [0.01, 20], porcoesDaReceita: [1, 100], porcaoG: [0.01, 9999.99], kcal: [0, 1000], macro: [0, 100],
   itensDaReceita: [1, 30], idsNaOrdem: 30, termo: 60, pagina: [0, 50], janelaDias: 31,
+  janelaSonoDias: 91, sonoMinutos: [30, 1440], sonoQualidade: [1, 5], sonoDispositivo: 80, sonoPassos: [0, 200000], sonoLote: 31,
 } as const;
+export const ORIGENS_DE_SONO = ["manual", "health_connect", "healthkit"] as const;
 export const TIPOS_DE_ROTINA = ["suplemento", "remedio", "habito", "outro"] as const;
 export const MACROS = ["energia_kcal", "proteina_g", "carboidrato_g", "lipidio_g", "fibra_g"] as const;
 
@@ -33,6 +35,7 @@ export const MACROS = ["energia_kcal", "proteina_g", "carboidrato_g", "lipidio_g
 export type Modulo = "rotinas" | "dieta" | "profissional";
 export const LEITURAS = {
   rotinas: { modulo: "rotinas", rpc: "minhas_rotinas" },
+  sono: { modulo: "rotinas", rpc: "meu_sono" },
   dia: { modulo: "dieta", rpc: "meu_dia" },
   biblioteca: { modulo: "dieta", rpc: "meus_alimentos" },
   alimentos: { modulo: "dieta", rpc: "buscar_alimentos_do_aluno" },
@@ -58,6 +61,9 @@ export const ACOES = {
   receita_salvar: { modulo: "dieta", rpc: "minha_receita_salvar" },
   receita_excluir: { modulo: "dieta", rpc: "minha_receita_excluir" },
   dieta_interativa_salvar: { modulo: "dieta", rpc: "dieta_interativa_salvar" },
+  sono_salvar: { modulo: "rotinas", rpc: "sono_salvar" },
+  sono_sincronizar: { modulo: "rotinas", rpc: "sono_sincronizar" },
+  sono_excluir: { modulo: "rotinas", rpc: "sono_excluir" },
   prof_rotina_salvar: { modulo: "profissional", rpc: "rotina_prof_salvar" },
   prof_rotina_arquivar: { modulo: "profissional", rpc: "rotina_prof_arquivar" },
 } as const;
@@ -114,11 +120,11 @@ function dataDo(c: Corpo, campo = "dia"): Lido<string> {
   return ehData(v) ? certo(v) : ruim(campo);
 }
 /** de/ate: datas que existem, na ordem, no máximo 31 dias (ate − de ≤ 30 — o "> 30" das RPCs). */
-function janela(c: Corpo): Lido<{ p_de: string; p_ate: string }> {
+function janela(c: Corpo, maxDias: number = LIMITES.janelaDias): Lido<{ p_de: string; p_ate: string }> {
   if (!ehData(c.de)) return ruim("de");
   if (!ehData(c.ate)) return ruim("ate");
   const dias = (Date.parse(`${c.ate}T00:00:00Z`) - Date.parse(`${c.de}T00:00:00Z`)) / 86_400_000;
-  return dias >= 0 && dias <= LIMITES.janelaDias - 1 ? certo({ p_de: c.de, p_ate: c.ate }) : ruim("ate");
+  return dias >= 0 && dias <= maxDias - 1 ? certo({ p_de: c.de, p_ate: c.ate }) : ruim("ate");
 }
 
 // ───────────────────────── o p_dados de cada gravação (só os campos conhecidos) ─────────────────────────
@@ -281,6 +287,47 @@ export function dadosDaDietaInterativa(v: unknown): Lido<Corpo> {
   return certo(limpo);
 }
 
+/** Valida 1 registro de sono (manual ou Health Connect / HealthKit). */
+export function dadosDoSono(v: unknown, somenteAutomatico = false): Lido<{
+  data_noite: string;
+  minutos_dormidos: number;
+  qualidade: number | null;
+  origem: string;
+  dispositivo: string | null;
+  passos_dia: number | null;
+}> {
+  if (!ehObjeto(v)) return ruim("dados");
+  if (!ehData(v.data_noite)) return ruim("data_noite");
+  if (!numeroEntre(v.minutos_dormidos, LIMITES.sonoMinutos, true)) return ruim("minutos_dormidos");
+  let qualidade: number | null = null;
+  if (tem(v, "qualidade") && v.qualidade !== null) {
+    if (!numeroEntre(v.qualidade, LIMITES.sonoQualidade, true)) return ruim("qualidade");
+    qualidade = v.qualidade;
+  }
+  const origemPadrao = somenteAutomatico ? "health_connect" : "manual";
+  const origem = tem(v, "origem") && v.origem !== null ? v.origem : origemPadrao;
+  const permitidas = somenteAutomatico ? (["health_connect", "healthkit"] as readonly string[]) : (ORIGENS_DE_SONO as readonly string[]);
+  if (typeof origem !== "string" || !permitidas.includes(origem)) return ruim("origem");
+  let dispositivo: string | null = null;
+  if (tem(v, "dispositivo") && v.dispositivo !== null) {
+    if (!textoNoTamanho(v.dispositivo, 0, LIMITES.sonoDispositivo)) return ruim("dispositivo");
+    dispositivo = v.dispositivo.trim() || null;
+  }
+  let passos_dia: number | null = null;
+  if (tem(v, "passos_dia") && v.passos_dia !== null) {
+    if (!numeroEntre(v.passos_dia, LIMITES.sonoPassos, true)) return ruim("passos_dia");
+    passos_dia = v.passos_dia;
+  }
+  return certo({
+    data_noite: v.data_noite,
+    minutos_dormidos: v.minutos_dormidos,
+    qualidade,
+    origem,
+    dispositivo,
+    passos_dia,
+  });
+}
+
 // ───────────────────────── o pedido inteiro ─────────────────────────
 function leitura(c: Corpo): Lido<PedidoDoAlunoDia> {
   const q = c.q;
@@ -291,6 +338,10 @@ function leitura(c: Corpo): Lido<PedidoDoAlunoDia> {
   switch (consulta) {
     case "rotinas": {
       const j = janela(c);
+      return j.ok === false ? j : certo({ ...base, args: { ...j.valor } });
+    }
+    case "sono": {
+      const j = janela(c, LIMITES.janelaSonoDias);
       return j.ok === false ? j : certo({ ...base, args: { ...j.valor } });
     }
     case "dia": {
@@ -389,6 +440,40 @@ function gravacao(acao: AcaoDoAlunoDia, c: Corpo): Lido<PedidoDoAlunoDia> {
     case "dieta_interativa_salvar": {
       const est = dadosDaDietaInterativa(c.estado);
       return est.ok === false ? est : com({ p_estado: est.valor });
+    }
+    case "sono_salvar": {
+      const s = dadosDoSono(c, false);
+      return s.ok === false
+        ? s
+        : com({
+            p_data_noite: s.valor.data_noite,
+            p_minutos_dormidos: s.valor.minutos_dormidos,
+            p_qualidade: s.valor.qualidade,
+            p_origem: s.valor.origem,
+            p_dispositivo: s.valor.dispositivo,
+            p_passos_dia: s.valor.passos_dia,
+          });
+    }
+    case "sono_sincronizar": {
+      const itens = c.itens;
+      if (!Array.isArray(itens) || itens.length < 1 || itens.length > LIMITES.sonoLote) return ruim("itens");
+      const limpos: Corpo[] = [];
+      for (const it of itens) {
+        const s = dadosDoSono(it, true);
+        if (s.ok === false) return s;
+        limpos.push({
+          data_noite: s.valor.data_noite,
+          minutos_dormidos: s.valor.minutos_dormidos,
+          origem: s.valor.origem,
+          dispositivo: s.valor.dispositivo,
+          passos_dia: s.valor.passos_dia,
+        });
+      }
+      return com({ p_itens: limpos });
+    }
+    case "sono_excluir": {
+      const d = dataDo(c, "data_noite");
+      return d.ok === false ? d : com({ p_data_noite: d.valor });
     }
     case "prof_rotina_salvar": {
       const aluno = idObrigatorio(c, "aluno");
