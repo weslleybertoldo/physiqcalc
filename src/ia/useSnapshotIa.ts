@@ -1,9 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
 import { lerMinhasRotinas } from "@/aluno-dia/api";
 import { useAuth } from "@/hooks/useAuth";
+import { planoAtivo, refeicoesDoDia } from "@/nutricao/app/dia";
+import { totaisDosItens } from "@/nutricao/app/dietaUtil";
+import { minhaDieta } from "@/nutricao/app/pacienteApp";
 import { DIAS_SEMANA } from "@/treino/datas";
-import { calcularAdesaoRotinas, montarSnapshotAnonimizado } from "./regras";
-import type { AvaliacaoMensalSalva, CicloIa, ExtrasSnapshotIa, SerieResumoIa, SnapshotAnonimizado } from "./tipos";
+import { calcularAdesaoRotinas, calcularDetalhesRotinas, montarSnapshotAnonimizado } from "./regras";
+import type {
+  AvaliacaoMensalSalva,
+  CicloIa,
+  ExtrasSnapshotIa,
+  GradeDiaInputIa,
+  RefeicaoSnapshotIa,
+  RotinaDetalheIa,
+  SerieResumoIa,
+  SnapshotAnonimizado,
+} from "./tipos";
 
 function hojeYmdSP(): string {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -25,9 +37,9 @@ function deslocarYmd(ymd: string, delta: number): string {
 }
 
 /**
- * Coleta os dados REAIS do aluno no aparelho (PowerSync: treinos concluídos, histórico, séries/cargas e dias planejados)
- * e na nuvem (rotinas dos últimos 14 dias via aluno-dia) para enriquecer o snapshot anonimizado enviado à Physiq IA.
- * Carrega o PowerSync sob demanda (import dinâmico) para não aumentar o bundle inicial.
+ * Coleta os dados REAIS do aluno no aparelho (PowerSync: grade semanal completa com exercícios, treinos concluídos,
+ * histórico, séries/cargas e catálogo de exercícios para substituições) e na nuvem (rotinas detalhadas dos últimos
+ * 14 dias via aluno-dia + dieta prescrita pelo nutricionista, se houver) para enriquecer o snapshot anonimizado da Physiq IA.
  */
 export function useSnapshotIa(
   uid: string | null,
@@ -51,14 +63,18 @@ export function useSnapshotIa(
     const carregar = async () => {
       const datasTreinos = new Set<string>();
       const diasPlanejados = new Set<number>();
+      const gradeSemanal: GradeDiaInputIa[] = [];
+      const catalogoExercicios: Record<string, string[]> = {};
       const seriesUltimos30d: SerieResumoIa[] = [];
       let rotinasAdesaoPct: number | null = null;
+      let rotinasDetalhes: RotinaDetalheIa[] = [];
+      const refeicoesPrescritasHoje: RefeicaoSnapshotIa[] = [];
 
-      // 1. Dados reais de Treino e Cargas no PowerSync (SQLite local offline-first)
+      // 1. Dados reais de Treino, Grade Semanal, Cargas e Catálogo no PowerSync (SQLite local offline-first)
       if (treinoUid) {
         try {
           const { powerSyncDb } = await import("@/lib/powersync/PowerSyncProvider");
-          const [concluidos, historico, series, semana] = await Promise.all([
+          const [concluidos, historico, series, semana, grpExGlobal, grpExUsr, catGlobal, catUsr] = await Promise.all([
             powerSyncDb.getAll<{ data_treino: string }>(
               "SELECT DISTINCT data_treino FROM tb_treino_concluido WHERE user_id = ? AND data_treino >= ? AND (concluido IS NULL OR concluido != 0)",
               [treinoUid, desde30d],
@@ -75,8 +91,43 @@ export function useSnapshotIa(
                WHERE s.user_id = ? AND s.data_treino >= ? AND s.concluida = 1`,
               [treinoUid, desde30d],
             ),
-            powerSyncDb.getAll<{ dia_semana: string }>(
-              "SELECT DISTINCT dia_semana FROM tb_semana_treinos WHERE user_id = ?",
+            powerSyncDb.getAll<{
+              dia_semana: string;
+              grupo_id: string | null;
+              grupo_usuario_id: string | null;
+              treino_nome: string | null;
+            }>(
+              `SELECT st.dia_semana, st.grupo_id, st.grupo_usuario_id,
+                      COALESCE(gt.nome, gtu.nome) AS treino_nome
+               FROM tb_semana_treinos st
+               LEFT JOIN tb_grupos_treino gt ON gt.id = st.grupo_id
+               LEFT JOIN tb_grupos_treino_usuario gtu ON gtu.id = st.grupo_usuario_id
+               WHERE st.user_id = ?
+               ORDER BY st.slot_idx ASC`,
+              [treinoUid],
+            ),
+            powerSyncDb.getAll<{ grupo_id: string; exercicio: string | null }>(
+              `SELECT ge.grupo_id, e.nome AS exercicio
+               FROM tb_grupos_exercicios ge
+               JOIN tb_exercicios e ON e.id = ge.exercicio_id
+               ORDER BY ge.ordem ASC`,
+              [],
+            ),
+            powerSyncDb.getAll<{ grupo_usuario_id: string; exercicio: string | null }>(
+              `SELECT geu.grupo_usuario_id, COALESCE(e.nome, eu.nome) AS exercicio
+               FROM tb_grupos_exercicios_usuario geu
+               LEFT JOIN tb_exercicios e ON e.id = geu.exercicio_id
+               LEFT JOIN tb_exercicios_usuario eu ON eu.id = geu.exercicio_usuario_id
+               WHERE geu.user_id = ?
+               ORDER BY geu.ordem ASC`,
+              [treinoUid],
+            ),
+            powerSyncDb.getAll<{ grupo_muscular: string | null; nome: string | null }>(
+              "SELECT grupo_muscular, nome FROM tb_exercicios WHERE nome IS NOT NULL ORDER BY grupo_muscular, nome",
+              [],
+            ),
+            powerSyncDb.getAll<{ grupo_muscular: string | null; nome: string | null }>(
+              "SELECT grupo_muscular, nome FROM tb_exercicios_usuario WHERE user_id = ? AND nome IS NOT NULL ORDER BY grupo_muscular, nome",
               [treinoUid],
             ),
           ]);
@@ -96,32 +147,124 @@ export function useSnapshotIa(
               seriesUltimos30d.push({ exercicio: ex, data_treino: dt, peso });
             }
           }
+
+          // Mapeia exercícios por grupo (global e do usuário)
+          const exPorGrupo = new Map<string, string[]>();
+          for (const r of grpExGlobal ?? []) {
+            if (!r?.grupo_id || !r?.exercicio) continue;
+            const arr = exPorGrupo.get(`g:${r.grupo_id}`) ?? [];
+            arr.push(r.exercicio.trim());
+            exPorGrupo.set(`g:${r.grupo_id}`, arr);
+          }
+          for (const r of grpExUsr ?? []) {
+            if (!r?.grupo_usuario_id || !r?.exercicio) continue;
+            const arr = exPorGrupo.get(`u:${r.grupo_usuario_id}`) ?? [];
+            arr.push(r.exercicio.trim());
+            exPorGrupo.set(`u:${r.grupo_usuario_id}`, arr);
+          }
+
+          // Monta a grade semanal agrupada por dia da semana
+          const mapaDias = new Map<number, { treinos: Set<string>; exercicios: Set<string> }>();
           for (const d of semana ?? []) {
             const chave = String(d?.dia_semana ?? "").toUpperCase();
             const idx = (DIAS_SEMANA as readonly string[]).indexOf(chave);
-            if (idx >= 0) diasPlanejados.add(idx);
+            if (idx < 0) continue;
+            diasPlanejados.add(idx);
+            let bucket = mapaDias.get(idx);
+            if (!bucket) {
+              bucket = { treinos: new Set<string>(), exercicios: new Set<string>() };
+              mapaDias.set(idx, bucket);
+            }
+            const tNome = typeof d?.treino_nome === "string" ? d.treino_nome.trim() : "";
+            if (tNome) bucket.treinos.add(tNome);
+            const listaEx = d?.grupo_id
+              ? exPorGrupo.get(`g:${d.grupo_id}`) ?? []
+              : d?.grupo_usuario_id
+                ? exPorGrupo.get(`u:${d.grupo_usuario_id}`) ?? []
+                : [];
+            for (const ex of listaEx) {
+              if (ex) bucket.exercicios.add(ex);
+            }
+          }
+          for (const [diaIdx, b] of mapaDias.entries()) {
+            gradeSemanal.push({
+              diaIdx,
+              treinos: [...b.treinos],
+              exercicios: [...b.exercicios],
+            });
+          }
+
+          // Monta catálogo compacto de exercícios disponíveis no app agrupado por músculo (para substituições reais)
+          const catTemp = new Map<string, Set<string>>();
+          for (const item of [...(catGlobal ?? []), ...(catUsr ?? [])]) {
+            const ex = typeof item?.nome === "string" ? item.nome.trim() : "";
+            if (!ex) continue;
+            const gm = (typeof item?.grupo_muscular === "string" && item.grupo_muscular.trim()) || "Outros";
+            let set = catTemp.get(gm);
+            if (!set) {
+              set = new Set<string>();
+              catTemp.set(gm, set);
+            }
+            if (set.size < 20) set.add(ex);
+          }
+          let gruposCount = 0;
+          for (const [gm, set] of catTemp.entries()) {
+            if (gruposCount >= 18) break;
+            catalogoExercicios[gm] = [...set];
+            gruposCount++;
           }
         } catch {
           // PowerSync ainda não conectado ou indisponível no ambiente — segue sem travar
         }
       }
 
-      // 2. Adesão real às rotinas diárias (últimos 14 dias via aluno-dia)
+      // 2. Rotinas detalhadas (últimos 14 dias via aluno-dia)
       try {
         const rot = await lerMinhasRotinas(desde14d, hoje);
         const ativas = (rot.rotinas ?? []).filter((r) => !r.arquivada_em).length;
         const feitas = (rot.feitas ?? []).length;
         rotinasAdesaoPct = calcularAdesaoRotinas(ativas, feitas, 14);
+        rotinasDetalhes = calcularDetalhesRotinas(rot.rotinas ?? [], rot.feitas ?? [], hoje, 14);
       } catch {
         // Offline ou sem rotinas — mantém null
+      }
+
+      // 3. Dieta prescrita pelo nutricionista (best-effort; se não tiver nutri ou estiver offline, segue sem erro)
+      try {
+        const d = await minhaDieta(hoje);
+        const plano = planoAtivo(d?.planos ?? []);
+        if (plano) {
+          const refs = refeicoesDoDia(plano, hoje);
+          for (const r of refs.slice(0, 8)) {
+            if (!r.itens || r.itens.length === 0) continue;
+            const tot = totaisDosItens(r.itens);
+            const itensTxt = r.itens
+              .slice(0, 8)
+              .map((it) => `${it.alimento?.nome ?? "Alimento"} (${Math.round(it.quantidade_g)}g)`);
+            refeicoesPrescritasHoje.push({
+              refeicao: r.nome,
+              horario: r.horario ?? null,
+              kcal: Math.round(tot.energia_kcal),
+              proteina_g: Math.round(tot.proteina_g),
+              itens: itensTxt,
+              origem: "prescrita",
+            });
+          }
+        }
+      } catch {
+        // Sem nutricionista ou offline — ignora silenciosamente
       }
 
       if (!cancelado) {
         setExtras({
           datasTreinosConcluidos: [...datasTreinos],
           diasSemanaPlanejados: [...diasPlanejados],
+          gradeSemanal,
+          catalogoExercicios,
           seriesUltimos30d,
           rotinasAdesaoPct,
+          rotinasDetalhes,
+          refeicoesPrescritasHoje,
         });
       }
     };

@@ -46,11 +46,62 @@ export interface SerieResumoIa {
   peso: number;
 }
 
+export interface GradeDiaInputIa {
+  /** 0 = Domingo ... 6 = Sábado */
+  diaIdx: number;
+  treinos: string[];
+  exercicios: string[];
+}
+
+export interface GradeDiaSnapshotIa {
+  dia: string;
+  treinos: string[];
+  exercicios: string[];
+  feitos_30d: number;
+  faltas_30d: number;
+}
+
+export interface TreinoPuladoIa {
+  treino: string;
+  dia: string;
+  faltas: number;
+  feitos: number;
+}
+
+export interface RotinaDetalheIa {
+  rotina: string;
+  tipo: string;
+  horario?: string | null;
+  feitas_14d: number;
+  esperado_14d: number;
+  adesao_pct: number;
+}
+
+export interface RefeicaoSnapshotIa {
+  refeicao: string;
+  horario?: string | null;
+  kcal: number;
+  proteina_g: number;
+  itens: string[];
+  origem: "interativa" | "prescrita";
+}
+
+export interface ReferenciaCientificaIa {
+  citacao: string;
+  resumo: string;
+  url?: string | null;
+  fonte?: "base" | "pubmed";
+}
+
 export interface ExtrasSnapshotIa {
   datasTreinosConcluidos?: string[];
   diasSemanaPlanejados?: number[];
+  gradeSemanal?: GradeDiaInputIa[];
+  catalogoExercicios?: Record<string, string[]>;
   seriesUltimos30d?: SerieResumoIa[];
   rotinasAdesaoPct?: number | null;
+  rotinasDetalhes?: RotinaDetalheIa[];
+  refeicoesPrescritasHoje?: RefeicaoSnapshotIa[];
 }
 
 export interface SnapshotAnonimizado {
@@ -66,15 +117,20 @@ export interface SnapshotAnonimizado {
   dias_verdes_dieta: number;
   dias_registrados_dieta: number;
   top_alimentos_caloricos: Array<{ alimento: string; kcal: number; gordura_g: number; refeicao?: string }>;
+  refeicoes_hoje?: RefeicaoSnapshotIa[];
   treinos_feitos_mes: number;
   treinos_meta_mes: number;
   faltas_por_dia_semana: Record<string, number>;
+  grade_semanal?: GradeDiaSnapshotIa[];
+  treinos_pulados_30d?: TreinoPuladoIa[];
+  catalogo_exercicios?: Record<string, string[]>;
   evolucao_cargas: EvolucaoCargaItem[];
   media_sono_min: number | null;
   noites_sono_registradas: number;
   origem_sono: string | null;
   media_passos: number | null;
   rotinas_adesao_pct: number | null;
+  rotinas_detalhes?: RotinaDetalheIa[];
   mapa_30_dias: DiaMapa30[];
   mes_anterior: { nota: number | null; variacao_peso_kg: number | null; media_sono_min: number | null } | null;
 }
@@ -132,6 +188,7 @@ export interface MensagemChatIa {
   texto: string;
   troca_sugerida?: TrocaSugerida | null;
   troca_aplicada?: boolean;
+  referencias?: ReferenciaCientificaIa[];
   provedor?: string;
   criado_em: string;
 }
