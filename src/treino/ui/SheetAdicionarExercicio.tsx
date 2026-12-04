@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Check, Plus, Search, X } from "lucide-react";
 import { usePowerSync } from "@powersync/react";
 import { toast } from "sonner";
-import { agruparPorBloco, combinaBusca, nomeDoBloco } from "@/lib/gruposMusculares";
+import { agruparPorBloco, combinaBusca } from "@/lib/gruposMusculares";
 import { cn } from "@/lib/utils";
 import { Botao } from "@/ui/premium/Botao";
 import { PainelDeslizante } from "@/ui/premium/Sheet";
@@ -91,15 +91,15 @@ export function SheetAdicionarExercicio({
 
   const noTreino = useMemo(() => new Set(alvo?.idsNoTreino ?? []), [alvo?.idsNoTreino]);
   const escolhido = useMemo(() => catalogo.find((e) => chave(e) === selecionado) ?? null, [catalogo, selecionado]);
-  const blocos = useMemo(() => agruparPorBloco(catalogo, (e) => e.grupo_muscular), [catalogo]);
+  const blocos = useMemo(() => agruparPorBloco(catalogo), [catalogo]);
 
   const filtrados = useMemo(() => {
     const q = busca.trim();
     if (q) {
-      return catalogo.filter((e) => combinaBusca(e.nome, q) || combinaBusca(e.grupo_muscular, q));
+      return catalogo.filter((e) => combinaBusca(e, q));
     }
     if (bloco) {
-      return blocos.find((b) => b.chave === bloco)?.itens ?? [];
+      return blocos.find((b) => b.bloco.key === bloco)?.exercicios ?? [];
     }
     return catalogo;
   }, [catalogo, busca, bloco, blocos]);
@@ -192,15 +192,15 @@ export function SheetAdicionarExercicio({
             </button>
             {blocos.map((b) => (
               <button
-                key={b.chave}
+                key={b.bloco.key}
                 type="button"
-                onClick={() => setBloco(b.chave)}
+                onClick={() => setBloco(b.bloco.key)}
                 className={cn(
                   "rounded-full border px-3 py-1 text-[11.5px] font-semibold transition-colors",
-                  bloco === b.chave ? "border-violeta-2 bg-violeta/20 text-texto" : "border-linha bg-superficie text-texto-2",
+                  bloco === b.bloco.key ? "border-violeta-2 bg-violeta/20 text-texto" : "border-linha bg-superficie text-texto-2",
                 )}
               >
-                {nomeDoBloco(b.chave)}
+                {b.bloco.nome}
               </button>
             ))}
           </div>
@@ -233,7 +233,7 @@ export function SheetAdicionarExercicio({
                         : "border-linha bg-superficie hover:border-linha-2",
                   )}
                 >
-                  <MiniaturaGif nome={ex.nome} imagemUrl={ex.imagem_url} tamanho={44} />
+                  <MiniaturaGif url={ex.imagem_url} exercicioId={ex.isPessoal ? null : ex.id} nome={ex.nome} className="h-11 w-11 flex-none" semPlay />
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-[13.5px] font-semibold text-texto">{ex.nome}</div>
                     <div className="truncate text-[11.5px] text-texto-2">

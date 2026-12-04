@@ -68,13 +68,13 @@ describe("PR 2 — Adicionar novo exercício só hoje, aba Acessos e Descanso", 
     };
     const alvo = { userId: "u-1", grupoId: "g-1", slotIdx: 0, dateKey: "2026-12-04" };
 
-    await adicionarExercicioNoDia(db, alvo, { id: "ex-extra" });
+    await adicionarExercicioNoDia(db as never, alvo, { id: "ex-extra" });
     expect(linhas).toHaveLength(1);
     expect(linhas[0].origem).toBe("extra:ex-extra");
 
-    await expect(adicionarExercicioNoDia(db, alvo, { id: "ex-extra" })).rejects.toBeInstanceOf(JaEstaNoTreino);
+    await expect(adicionarExercicioNoDia(db as never, alvo, { id: "ex-extra" })).rejects.toBeInstanceOf(JaEstaNoTreino);
 
-    await removerExercicioAdicionadoNoDia(db, alvo, "ex-extra");
+    await removerExercicioAdicionadoNoDia(db as never, alvo, "ex-extra");
     expect(linhas).toHaveLength(0);
   });
 

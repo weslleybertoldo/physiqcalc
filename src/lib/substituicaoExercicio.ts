@@ -124,7 +124,7 @@ export function aplicarSubstituicoes(
 ): ItemTreino[] {
   if (subs.length === 0) return itens;
 
-  const base = itens.flatMap((item) => {
+  const base: ItemTreino[] = itens.flatMap((item): ItemTreino[] => {
     const sub = resolverSubstituicao(subs, {
       grupoId: ctx.grupoId,
       slotIdx: ctx.slotIdx,
@@ -140,6 +140,7 @@ export function aplicarSubstituicoes(
     const novo = novoId ? exerciciosPorId.get(novoId) : undefined;
     if (!novo) return [item];
 
+    const escopo: "dia" | "definitiva" = sub.data_treino ? "dia" : "definitiva";
     return [{
       exercicio_id: novo.id,
       exercicio_usuario_id: novo.isPessoal ? novo.id : undefined,
@@ -148,7 +149,7 @@ export function aplicarSubstituicoes(
       substituindo: {
         id: item.exercicio_id,
         nome: item.tb_exercicios.nome,
-        escopo: sub.data_treino ? "dia" : "definitiva",
+        escopo,
         trocadoEm: dataDaTroca(sub),
       },
     }];
