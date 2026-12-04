@@ -3,11 +3,13 @@ import { lerEstadoDieta, salvarEstadoDieta } from "@/dieta-interativa/persistenc
 import { calcularMetaCientifica } from "@/dieta-interativa/metaCientifica";
 import { ALIMENTOS_BASE, buscarAlimentosBase } from "@/dieta-interativa/alimentosBase";
 import type { ItemRefeicaoLivre } from "@/dieta-interativa/tipos";
+import type { Avaliacao, ChaveMedida } from "@/evolucao/tipos";
 import type {
   AvaliacaoMensalSalva,
   CicloIa,
   DiaMapa30,
   EvolucaoCargaItem,
+  EvolucaoCorporalIa,
   ExtrasSnapshotIa,
   GradeDiaSnapshotIa,
   RefeicaoSnapshotIa,
@@ -16,6 +18,7 @@ import type {
   SnapshotAnonimizado,
   TreinoPuladoIa,
   TrocaSugerida,
+  VolumeMuscularIa,
 } from "./tipos";
 
 /**
@@ -175,6 +178,113 @@ export function calcularEvolucaoCargas(series: SerieResumoIa[]): EvolucaoCargaIt
     .sort((a, b) => b.diasCount - a.diasCount || Math.abs(b.carga_atual_kg - b.carga_anterior_kg) - Math.abs(a.carga_atual_kg - a.carga_anterior_kg))
     .slice(0, 6)
     .map(({ diasCount: _d, ...item }) => item);
+}
+
+/** Agrega séries válidas concluídas por grupo muscular (últimos 7 dias e média semanal nos últimos 28 dias). */
+export function calcularVolumeSemanalMusculos(series: SerieResumoIa[], hoje: string): VolumeMuscularIa[] {
+  const desde7d = deslocarData(hoje, -6);
+  const desde28d = deslocarData(hoje, -27);
+  const contagem = new Map<string, { s7: number; s28: number }>();
+
+  for (const s of series) {
+    const gm = (s.grupo_muscular || "").trim();
+    const dt = (s.data_treino || "").slice(0, 10);
+    if (!gm || !/^\d{4}-\d{2}-\d{2}$/.test(dt) || dt < desde28d || dt > hoje) continue;
+    let b = contagem.get(gm);
+    if (!b) {
+      b = { s7: 0, s28: 0 };
+      contagem.set(gm, b);
+    }
+    b.s28++;
+    if (dt >= desde7d) b.s7++;
+  }
+
+  return [...contagem.entries()]
+    .map(([musculo, { s7, s28 }]) => {
+      const media = Math.round((s28 / 4) * 10) / 10;
+      const ref = s7 > 0 ? s7 : media;
+      const status: VolumeMuscularIa["status"] = ref < 8 ? "baixo" : ref > 20 ? "alto" : "ideal";
+      return { musculo, series_7d: s7, media_semanal_30d: media, status };
+    })
+    .sort((a, b) => b.media_semanal_30d - a.media_semanal_30d)
+    .slice(0, 14);
+}
+
+const ROTULO_MEDIDA_IA: Partial<Record<ChaveMedida, string>> = {
+  medida_pescoco: "Pescoço",
+  medida_ombro: "Ombro",
+  medida_peitoral: "Peitoral",
+  medida_cintura: "Cintura",
+  medida_abdomen: "Abdômen",
+  medida_quadril: "Quadril",
+  medida_braco_d: "Braço D",
+  medida_braco_e: "Braço E",
+  medida_coxa_d: "Coxa D",
+  medida_coxa_e: "Coxa E",
+  medida_panturrilha_d: "Panturrilha D",
+  medida_panturrilha_e: "Panturrilha E",
+};
+
+const arred1 = (n: number) => Math.round(n * 10) / 10;
+
+/** Resume o histórico de composição corporal e medidas da aba Evolução (100% anonimizado). */
+export function resumirEvolucaoCorporal(
+  avaliacoes: Avaliacao[],
+  composicaoAtual: Avaliacao | null = null,
+): EvolucaoCorporalIa | null {
+  const lista = avaliacoes.length > 0 ? avaliacoes : composicaoAtual ? [composicaoAtual] : [];
+  if (lista.length === 0) return null;
+
+  const ultima = lista[lista.length - 1];
+  const anterior = lista.length >= 2 ? lista[lista.length - 2] : null;
+
+  const medidasAtuais: Record<string, number> = {};
+  for (const [k, rotulo] of Object.entries(ROTULO_MEDIDA_IA)) {
+    const val = ultima.medidas?.[k as ChaveMedida];
+    if (typeof val === "number" && Number.isFinite(val) && val > 0 && rotulo) {
+      medidasAtuais[rotulo] = arred1(val);
+    }
+  }
+
+  let variacao: EvolucaoCorporalIa["variacao"] = null;
+  if (anterior) {
+    const d1 = Date.parse(`${anterior.data}T00:00:00Z`);
+    const d2 = Date.parse(`${ultima.data}T00:00:00Z`);
+    const periodoDias = Number.isFinite(d1) && Number.isFinite(d2) ? Math.max(1, Math.round((d2 - d1) / 86400000)) : 30;
+    const diff = (a: number | null | undefined, b: number | null | undefined) =>
+      typeof a === "number" && typeof b === "number" ? arred1(b - a) : null;
+    variacao = {
+      periodo_dias: periodoDias,
+      peso_kg: diff(anterior.peso, ultima.peso),
+      gordura_pct: diff(anterior.gordura, ultima.gordura),
+      massa_magra_kg: diff(anterior.massaMagra ?? anterior.massaMuscular, ultima.massaMagra ?? ultima.massaMuscular),
+      cintura_cm: diff(anterior.medidas?.medida_cintura, ultima.medidas?.medida_cintura),
+      abdomen_cm: diff(anterior.medidas?.medida_abdomen, ultima.medidas?.medida_abdomen),
+      braco_d_cm: diff(anterior.medidas?.medida_braco_d, ultima.medidas?.medida_braco_d),
+      coxa_d_cm: diff(anterior.medidas?.medida_coxa_d, ultima.medidas?.medida_coxa_d),
+    };
+  }
+
+  const historicoPeso = lista
+    .filter((a) => typeof a.peso === "number" && a.peso > 0)
+    .slice(-6)
+    .map((a) => ({
+      data: a.data,
+      peso_kg: arred1(a.peso as number),
+      ...(typeof a.gordura === "number" ? { gordura_pct: arred1(a.gordura) } : {}),
+    }));
+
+  return {
+    ultima_data: ultima.data,
+    peso_kg: typeof ultima.peso === "number" ? arred1(ultima.peso) : null,
+    gordura_pct: typeof ultima.gordura === "number" ? arred1(ultima.gordura) : null,
+    massa_magra_kg: typeof (ultima.massaMagra ?? ultima.massaMuscular) === "number" ? arred1((ultima.massaMagra ?? ultima.massaMuscular) as number) : null,
+    massa_gorda_kg: typeof ultima.massaGorda === "number" ? arred1(ultima.massaGorda) : null,
+    imc: typeof ultima.imc === "number" ? arred1(ultima.imc) : null,
+    ...(Object.keys(medidasAtuais).length > 0 ? { medidas_atuais: medidasAtuais } : {}),
+    ...(variacao ? { variacao } : {}),
+    ...(historicoPeso.length > 0 ? { historico_peso: historicoPeso } : {}),
+  };
 }
 
 /**
@@ -362,6 +472,7 @@ export function montarSnapshotAnonimizado(
   }
 
   const evolucaoCargas = calcularEvolucaoCargas(extras?.seriesUltimos30d ?? []);
+  const volumeMuscular = calcularVolumeSemanalMusculos(extras?.seriesUltimos30d ?? [], hoje);
 
   // Mapa visual dos 30 dias
   const mapa30: DiaMapa30[] = [];
@@ -400,6 +511,11 @@ export function montarSnapshotAnonimizado(
     ...(extras?.catalogoExercicios && Object.keys(extras.catalogoExercicios).length > 0
       ? { catalogo_exercicios: extras.catalogoExercicios }
       : {}),
+    ...(extras?.equipamentosAcademia && extras.equipamentosAcademia.length > 0
+      ? { equipamentos_academia: extras.equipamentosAcademia.slice(0, 30) }
+      : {}),
+    ...(volumeMuscular.length > 0 ? { volume_semanal_musculos: volumeMuscular } : {}),
+    ...(extras?.evolucaoCorporal ? { evolucao_corporal: extras.evolucaoCorporal } : {}),
     evolucao_cargas: evolucaoCargas,
     media_sono_min: mediaSonoMin,
     noites_sono_registradas: sonos.length,
