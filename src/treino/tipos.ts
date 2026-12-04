@@ -31,6 +31,8 @@ export interface GrupoExercicio {
   ordem: number;
   tb_exercicios: Exercicio;
   substituindo?: InfoSubstituicao;
+  /** preenchido quando o exercício foi adicionado só no treino de hoje */
+  adicionadoNoDia?: boolean;
 }
 
 export interface SemanaConfig {

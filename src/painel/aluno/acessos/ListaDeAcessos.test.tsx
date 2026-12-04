@@ -64,7 +64,7 @@ describe("W-A P4 — aba Acessos › as linhas (spec §4.1)", () => {
     await waitFor(() => expect(linha("treino_series")?.getAttribute("data-acessos-estado")).toBe("pronto"));
     expect(h.series).toHaveBeenCalledWith("p1");
     expect([...document.querySelectorAll("[data-acessos-linha]")].map((e) => e.getAttribute("data-acessos-linha"))).toEqual([
-      "acesso_app", "treino_series", "dieta", "diario_alimentar", "acesso_link", "rotinas",
+      "acesso_app", "treino_series", "treino_adicionar_exercicio", "dieta", "diario_alimentar", "acesso_link", "rotinas",
     ]);
     expect(radio("acesso_app", "Liberado").checked).toBe(true);
     expect(radio("treino_series", "Pode mexer").checked).toBe(true);

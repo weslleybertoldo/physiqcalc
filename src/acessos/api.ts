@@ -64,7 +64,7 @@ async function corpoDoErro(erro: unknown): Promise<Record<string, unknown> | nul
 }
 
 /** UMA chamada à função acessos; a ação vai por último no corpo (nenhum campo troca a ação). */
-async function chamarAcessos<T>(acao: "ler" | "salvar", corpo: Record<string, unknown>): Promise<T> {
+async function chamarAcessos<T>(acao: "ler" | "salvar" | "meu_treino", corpo: Record<string, unknown>): Promise<T> {
   if (!online()) throw new ErroAcessos("sem_internet");
   const { data, error } = await principal.functions.invoke("acessos", { body: { ...corpo, acao } });
   if (error) {
@@ -79,9 +79,12 @@ async function chamarAcessos<T>(acao: "ler" | "salvar", corpo: Record<string, un
 
 /** As linhas da aba Acessos de um aluno (o id da rota: a matrícula ou o id do Treino). */
 export const lerAcessos = (aluno: string) => chamarAcessos<AcessosDoAluno & { ok: true }>("ler", { aluno });
-/** Muda uma linha (acesso_app/diario_alimentar/acesso_link: bloqueado|liberado; dieta: ver|mexer) e devolve a aba inteira de novo. */
+/** Muda uma linha (acesso_app/diario_alimentar/acesso_link/treino_adicionar_exercicio: bloqueado|liberado; dieta: ver|mexer) e devolve a aba inteira de novo. */
 export const salvarAcesso = (aluno: string, chave: ChaveDeAcesso, valor: string) =>
   chamarAcessos<AcessosDoAluno & { ok: true }>("salvar", { aluno, chave, valor });
+/** Consulta do próprio aluno: se pode adicionar novos exercícios só no treino de hoje. */
+export const lerMeuAcessoTreino = () =>
+  chamarAcessos<{ ok: true; adicionar_exercicio: boolean }>("meu_treino", {});
 
 // ───────────────────────── a treino-acessos (Banco do Treino), com o token do PRINCIPAL ─────────────────────────
 const URL_TREINO_ACESSOS = `${String(import.meta.env.VITE_SUPABASE_URL ?? "").replace(/\/+$/, "")}/functions/v1/treino-acessos`;

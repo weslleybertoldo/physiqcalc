@@ -44,6 +44,10 @@ export const LINHAS_DE_ACESSO: readonly DefLinha[] = [
     dica: "Só ver: ele não põe nem tira séries (o nº vem do treino). Pode mexer: põe e tira séries no app.",
   },
   {
+    chave: "treino_adicionar_exercicio", rotulo: "Treino — adicionar exercício", niveis: APP,
+    dica: "Bloqueado: só faz os exercícios do treino. Liberado: pode adicionar um novo exercício só no treino de hoje (a ficha fixa não muda).",
+  },
+  {
     chave: "dieta", rotulo: "Dieta", niveis: VER_MEXER,
     dica: "Só ver: como hoje — vê o plano e marca o que comeu. Pode mexer: no dia dele, põe e tira alimentos, cria refeições extras e os próprios alimentos e receitas. O plano não muda.",
   },
@@ -113,7 +117,7 @@ export function estadoDasSeries(
 /** As linhas que aparecem para este aluno (spec §4.1, "Quando aparece"): as séries só com Treino; o diário e o link só com nutricionista. */
 export function linhasVisiveis(d: Pick<AcessosDoAluno, "modulos" | "tem_nutricionista">): DefLinha[] {
   return LINHAS_DE_ACESSO.filter((l) => {
-    if (l.chave === "treino_series") return d.modulos.includes("treino");
+    if (l.chave === "treino_series" || l.chave === "treino_adicionar_exercicio") return d.modulos.includes("treino");
     if (l.chave === "diario_alimentar" || l.chave === "acesso_link") return d.tem_nutricionista;
     return true;
   });
@@ -158,6 +162,7 @@ export function textoDaMudanca(m: MudancaDeAcesso | null | undefined): string | 
 export function nivelDaLinha(chave: ChaveDaLinha, linhas: LinhasDeAcesso, series: EstadoDasSeries): string | null {
   if (chave === "rotinas") return "sempre";
   if (chave === "treino_series") return series.tipo === "pronto" ? series.series : null;
+  if (chave === "treino_adicionar_exercicio") return linhas.treino_adicionar_exercicio ?? "bloqueado";
   return linhas[chave];
 }
 

@@ -420,20 +420,20 @@ export default function Recebimento() {
             <SecaoForm titulo="Chaves Pix" marca="recebimento-chaves" descricao="Só uma fica ligada por vez — é ela que o aluno vê.">
               <RecebimentosLista contaId={conta.id} chaves={r.chaves} podeEditar={r.pode_editar} aoMudar={() => void qc.invalidateQueries({ queryKey: chave })} />
             </SecaoForm>
-            <SecaoForm titulo="Aluno com pagamento vencido" marca="recebimento-bloqueio"
-              extra={<Chip tom={r.conta.bloquear ? "a" : "g"} icone={r.conta.bloquear ? Lock : Unlock}>{r.conta.bloquear ? "BLOQUEIA" : "SÓ AVISA"}</Chip>}
-              descricao="Bloqueado, o app do aluno fecha e só Pagamentos abre, até ele pagar. Desligado, ele só recebe o aviso no topo do app.">
-              <OpcoesPilula nome="recebimento-bloqueio" rotulo="Mensalidade ou cobrança vencida" colunas={1}
+            <SecaoForm titulo="Bloqueio automático" marca="recebimento-bloqueio"
+              extra={<Chip tom={r.conta.bloquear ? "a" : "g"} icone={r.conta.bloquear ? Lock : Unlock}>{r.conta.bloquear ? "ATIVADO" : "DESATIVADO"}</Chip>}
+              descricao="Ativado: bloqueia o app do aluno sozinho quando a mensalidade vence (só Pagamentos abre até pagar). Desativado: não bloqueia quando vence — mostra só o aviso no topo do app.">
+              <OpcoesPilula nome="recebimento-bloqueio" rotulo="Ao vencer a mensalidade ou cobrança" colunas={1}
                 opcoes={[
-                  { valor: "nao", rotulo: "Só avisar o aluno", dica: "A faixa do topo fica vermelha; o app continua", icone: Unlock },
-                  { valor: "sim", rotulo: "Bloquear o app do aluno", dica: "Só a tela Pagamentos abre até ele pagar", icone: Lock },
+                  { valor: "nao", rotulo: "Desativado", dica: "Não bloqueia quando vence; mostra só o aviso no topo", icone: Unlock },
+                  { valor: "sim", rotulo: "Ativado", dica: "Bloqueia o app sozinho quando a mensalidade vence", icone: Lock },
                 ]}
                 valores={[bloquear ? "sim" : "nao"]}
                 aoMudar={(v) => {
                   const novo = v[0] === "sim";
                   if (novo === bloquear) return;
                   setBloquear(novo);
-                  void salvar({ bloquear: novo }, novo ? "Bloqueio do inadimplente ligado." : "Bloqueio do inadimplente desligado.");
+                  void salvar({ bloquear: novo }, novo ? "Bloqueio automático ativado." : "Bloqueio automático desativado.");
                 }} />
             </SecaoForm>
           </div>

@@ -10,10 +10,10 @@
 //   · o status de cada código (a tela escreve a frase: src/acessos/api.ts).
 import { ehUuid } from "./nutricao-regras.ts";
 
-export const ACOES_DE_ACESSOS = ["ler", "salvar"] as const;
+export const ACOES_DE_ACESSOS = ["ler", "salvar", "meu_treino"] as const;
 export type AcaoDeAcessos = (typeof ACOES_DE_ACESSOS)[number];
 
-export const CHAVES_DE_ACESSO = ["acesso_app", "diario_alimentar", "acesso_link", "dieta"] as const;
+export const CHAVES_DE_ACESSO = ["acesso_app", "diario_alimentar", "acesso_link", "dieta", "treino_adicionar_exercicio"] as const;
 export type ChaveDeAcesso = (typeof CHAVES_DE_ACESSO)[number];
 
 /** Os níveis de cada chave (os mesmos do check da acessos_salvar). */
@@ -22,16 +22,22 @@ export const NIVEIS_DA_CHAVE: Readonly<Record<ChaveDeAcesso, readonly string[]>>
   diario_alimentar: ["bloqueado", "liberado"],
   acesso_link: ["bloqueado", "liberado"],
   dieta: ["ver", "mexer"],
+  treino_adicionar_exercicio: ["bloqueado", "liberado"],
 };
 
-export const RPC_DE_ACESSOS: Readonly<Record<AcaoDeAcessos, string>> = { ler: "acessos_ler", salvar: "acessos_salvar" };
+export const RPC_DE_ACESSOS: Readonly<Record<AcaoDeAcessos, string>> = {
+  ler: "acessos_ler",
+  salvar: "acessos_salvar",
+  meu_treino: "meu_acesso_adicionar_exercicio",
+};
 
 /** O que volta à tela: a whitelist (o resto do jsonb da RPC fica no servidor). */
 export const CAMPOS_DA_VOLTA = ["paciente_id", "tem_login", "modulos", "conta_modulos", "tem_nutricionista", "pode_mudar", "linhas", "mudancas"] as const;
 
 export type PedidoDeAcessos =
   | { acao: "ler"; aluno: string }
-  | { acao: "salvar"; aluno: string; chave: ChaveDeAcesso; valor: string };
+  | { acao: "salvar"; aluno: string; chave: ChaveDeAcesso; valor: string }
+  | { acao: "meu_treino" };
 
 export type Recusa = { ok: false; erro: string; campo?: string };
 
@@ -40,6 +46,7 @@ const ehChave = (v: unknown): v is ChaveDeAcesso => typeof v === "string" && (CH
 /** O pedido na forma (só os campos conhecidos) ou a recusa: acao_invalida (fora da lista) · dados_invalidos com o campo. */
 export function lerPedidoDeAcessos(corpo: Record<string, unknown>): { ok: true; pedido: PedidoDeAcessos } | Recusa {
   const acao = corpo.acao;
+  if (acao === "meu_treino") return { ok: true, pedido: { acao: "meu_treino" } };
   if (acao !== "ler" && acao !== "salvar") return { ok: false, erro: "acao_invalida" };
   if (!ehUuid(corpo.aluno)) return { ok: false, erro: "dados_invalidos", campo: "aluno" };
   const aluno = corpo.aluno.toLowerCase();
@@ -52,6 +59,7 @@ export function lerPedidoDeAcessos(corpo: Record<string, unknown>): { ok: true; 
 
 /** A RPC e os parâmetros (os nomes da migration — o teste confere). */
 export function chamadaDeAcessos(p: PedidoDeAcessos): { rpc: string; args: Record<string, unknown> } {
+  if (p.acao === "meu_treino") return { rpc: RPC_DE_ACESSOS.meu_treino, args: {} };
   return p.acao === "ler"
     ? { rpc: RPC_DE_ACESSOS.ler, args: { p_aluno: p.aluno } }
     : { rpc: RPC_DE_ACESSOS.salvar, args: { p_aluno: p.aluno, p_chave: p.chave, p_valor: p.valor } };
@@ -89,6 +97,10 @@ export function voltaDosAcessos(data: unknown): { ok: true; [campo: string]: unk
       : { ok: false, erro: "erro_interno", inesperado: true };
   }
   const saida: { ok: true; [campo: string]: unknown } = { ok: true };
+  if (typeof d.adicionar_exercicio === "boolean" && !Object.prototype.hasOwnProperty.call(d, "paciente_id")) {
+    saida.adicionar_exercicio = d.adicionar_exercicio;
+    return saida;
+  }
   for (const k of CAMPOS_DA_VOLTA) if (Object.prototype.hasOwnProperty.call(d, k)) saida[k] = d[k];
   return saida;
 }
