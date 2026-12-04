@@ -1,5 +1,5 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from "react";
-import { ArrowLeftRight, Building2, Gem, LayoutGrid, Library, Settings, Smartphone, Users, Wallet } from "lucide-react";
+import { ArrowLeftRight, Building2, Gem, LayoutGrid, Library, MessageSquareWarning, Settings, Smartphone, Users, Wallet } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 /**
@@ -25,6 +25,7 @@ export const MENU_MASTER: ItemMenuMaster[] = [
   { id: "integracoes", arquivo: "Integracoes", rotulo: "Integrações", icone: ArrowLeftRight, rota: "/master/integracoes" },
   // W27 (herdados W7b/W8b): os alunos do app sem profissional, os treinos prontos e os pratos prontos
   { id: "app-aluno", arquivo: "AppAluno", rotulo: "App do aluno", icone: Smartphone, rota: "/master/app-do-aluno" },
+  { id: "feedbacks", arquivo: "Feedbacks", rotulo: "Feedbacks", icone: MessageSquareWarning, rota: "/master/feedbacks" },
   { id: "biblioteca", arquivo: "Biblioteca", rotulo: "Biblioteca global", icone: Library, rota: "/master/biblioteca", antiga: lazy(() => import("@/pages/master/BibliotecaPage")) },
   { id: "configuracoes", arquivo: "Configuracoes", rotulo: "Configurações", icone: Settings, rota: "/master/configuracoes" },
 ];
