@@ -1,5 +1,12 @@
 import { Capacitor } from "@capacitor/core";
-import type { EstadoPhysiqIa, MensagemChatIa, ResumoAvaliacaoMensal, SnapshotAnonimizado, TrocaSugerida } from "./tipos";
+import type {
+  EstadoPhysiqIa,
+  MensagemChatIa,
+  ReferenciaCientificaIa,
+  ResumoAvaliacaoMensal,
+  SnapshotAnonimizado,
+  TrocaSugerida,
+} from "./tipos";
 
 export class ErroPhysiqIa extends Error {
   readonly codigo: string;
@@ -116,6 +123,7 @@ export const perguntarPhysiqIa = (
     titulo: string;
     resposta: string;
     troca_sugerida?: TrocaSugerida | null;
+    referencias?: ReferenciaCientificaIa[];
     provedor: string;
     uso_hoje: number;
     limite_diario: number;

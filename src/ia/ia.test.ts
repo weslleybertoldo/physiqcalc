@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  BASE_CIENTIFICA_CURADA,
+  buscarPubMed,
+  montarQueryPubMed,
+  selecionarBaseCurada,
+  validarReferenciasEscolhidas,
+} from "../../api/_ciencia";
+import {
   extrairJsonDaResposta,
   processarPedidoIa,
   sanitizarSnapshot,
@@ -7,6 +14,7 @@ import {
 } from "../../api/_ia-nucleo";
 import {
   calcularAdesaoRotinas,
+  calcularDetalhesRotinas,
   calcularEvolucaoCargas,
   montarSnapshotAnonimizado,
   podeUsarPhysiqIa,
@@ -149,5 +157,117 @@ describe("Physiq IA — sanitização LGPD, dados reais, parser JSON e guardas d
     ]);
     expect(snap.mapa_30_dias.find((d) => d.dia === hoje)?.treino).toBe(true);
     expect(Object.keys(snap.faltas_por_dia_semana).length).toBeGreaterThan(0);
+  });
+
+  it("inclui grade semanal, treinos pulados, catálogo de exercícios, rotinas detalhadas e refeições prescritas no snapshot", () => {
+    const hoje = new Date().toISOString().slice(0, 10);
+    const rotinasDet = calcularDetalhesRotinas(
+      [
+        { id: "r1", nome: "Creatina 5g", tipo: "suplemento", horario: "08:00", dias_semana: [1, 2, 3, 4, 5, 6, 7], arquivada_em: null },
+        { id: "r2", nome: "Arquivada", tipo: "habito", horario: null, dias_semana: [1, 2, 3], arquivada_em: "2026-10-01" },
+      ],
+      [{ rotina_id: "r1", dia: hoje }],
+      hoje,
+      14,
+    );
+    expect(rotinasDet).toHaveLength(1);
+    expect(rotinasDet[0].rotina).toBe("Creatina 5g");
+    expect(rotinasDet[0].feitas_14d).toBe(1);
+    expect(rotinasDet[0].esperado_14d).toBe(14);
+
+    const snap = montarSnapshotAnonimizado("u-completo", null, null, {
+      datasTreinosConcluidos: [hoje],
+      diasSemanaPlanejados: [1, 5],
+      gradeSemanal: [
+        { diaIdx: 1, treinos: ["Peito e Tríceps"], exercicios: ["Supino Reto", "Crucifixo"] },
+        { diaIdx: 5, treinos: ["Perna"], exercicios: ["Agachamento Livre", "Mesa Flexora", "Stiff"] },
+      ],
+      catalogoExercicios: {
+        "Posterior de Coxa": ["Flexão Nórdica", "Cadeira Flexora", "Mesa Flexora", "Stiff"],
+      },
+      rotinasDetalhes: rotinasDet,
+      refeicoesPrescritasHoje: [
+        {
+          refeicao: "Almoço",
+          horario: "12:30",
+          kcal: 620,
+          proteina_g: 48,
+          itens: ["Frango grelhado (150g)", "Arroz integral (150g)"],
+          origem: "prescrita",
+        },
+      ],
+    });
+
+    expect(snap.grade_semanal?.map((g) => g.dia)).toEqual(["Segunda", "Sexta"]);
+    expect(snap.grade_semanal?.[1].treinos).toEqual(["Perna"]);
+    expect(snap.treinos_pulados_30d?.some((t) => t.treino === "Perna" && t.dia === "Sexta" && t.faltas > 0)).toBe(true);
+    expect(snap.catalogo_exercicios?.["Posterior de Coxa"]).toContain("Flexão Nórdica");
+    expect(snap.rotinas_detalhes?.[0].rotina).toBe("Creatina 5g");
+    expect(snap.refeicoes_hoje?.[0].refeicao).toBe("Almoço");
+
+    const limpo = sanitizarSnapshot(snap) as Record<string, unknown>;
+    expect(Array.isArray(limpo.grade_semanal)).toBe(true);
+    expect(Array.isArray(limpo.treinos_pulados_30d)).toBe(true);
+    expect(limpo.catalogo_exercicios).toEqual({
+      "Posterior de Coxa": ["Flexão Nórdica", "Cadeira Flexora", "Mesa Flexora", "Stiff"],
+    });
+    expect(Array.isArray(limpo.rotinas_detalhes)).toBe(true);
+    expect(Array.isArray(limpo.refeicoes_hoje)).toBe(true);
+  });
+});
+
+describe("Base científica curada + PubMed anti-alucinação", () => {
+  it("seleciona estudos reais pertinentes para posterior de coxa, creatina, sono/testosterona e corrida", () => {
+    const post = selecionarBaseCurada("Qual melhor exercício para posterior de coxa? Flexão nórdica ativa mais bíceps femoral?");
+    expect(post.some((r) => r.id === "maeo-2021-isquiotibiais" || r.id === "vandyk-2019-nordica")).toBe(true);
+
+    const testo = selecionarBaseCurada("Dormir pouco derruba minha testosterona?");
+    expect(testo.some((r) => r.id === "leproult-2011-sono-testosterona")).toBe(true);
+
+    const corrida = selecionarBaseCurada("Como melhorar minha corrida usando zona 2?");
+    expect(corrida.some((r) => r.id === "seiler-2010-corrida-polarizada")).toBe(true);
+
+    expect(BASE_CIENTIFICA_CURADA.every((r) => r.url.startsWith("https://pubmed.ncbi.nlm.nih.gov/"))).toBe(true);
+  });
+
+  it("monta query do PubMed somente para perguntas técnicas e parseia retorno oficial", async () => {
+    expect(montarQueryPubMed("Qual melhor exercício para posterior de coxa?")).toContain("hamstrings");
+    expect(montarQueryPubMed("Qual meu treino de segunda?")).toBeNull();
+
+    const fetchMock = (async (url: string) => {
+      if (url.includes("esearch.fcgi")) {
+        return new Response(JSON.stringify({ esearchresult: { idlist: ["33009197"] } }), { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({
+          result: {
+            "33009197": {
+              uid: "33009197",
+              title: "Greater Hamstrings Muscle Hypertrophy but Similar Damage Protection after Training at Long versus Short Muscle Lengths.",
+              pubdate: "2021 Apr 1",
+              source: "Med Sci Sports Exerc",
+              authors: [{ name: "Maeo S" }, { name: "Huang M" }],
+            },
+          },
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    const artigos = await buscarPubMed("Qual melhor exercício para posterior de coxa?", fetchMock);
+    expect(artigos).toHaveLength(1);
+    expect(artigos[0].url).toBe("https://pubmed.ncbi.nlm.nih.gov/33009197/");
+    expect(artigos[0].citacao).toContain("Maeo S et al. (2021)");
+    expect(artigos[0].fonte).toBe("pubmed");
+  });
+
+  it("rejeita citações inventadas que não estejam nas referências candidatas reais", () => {
+    const candidatas = selecionarBaseCurada("Qual melhor exercício para posterior de coxa?");
+    const validas = validarReferenciasEscolhidas(
+      [candidatas[0].id, "estudo-inventado-2099", { citacao: "Autor Falso (2025)", url: "https://fake.example" }],
+      candidatas,
+    );
+    expect(validas).toHaveLength(1);
+    expect(validas[0].url).toBe(candidatas[0].url);
   });
 });

@@ -2,8 +2,10 @@ import { useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
+  BookOpen,
   Check,
   ClipboardCheck,
+  ExternalLink,
   Lock,
   Send,
   ShieldCheck,
@@ -83,6 +85,7 @@ export default function Ia() {
         titulo: r.titulo,
         texto: r.resposta,
         troca_sugerida: r.troca_sugerida ?? null,
+        referencias: r.referencias ?? [],
         provedor: r.provedor,
         criado_em: new Date().toISOString(),
       };
@@ -251,6 +254,39 @@ export default function Ia() {
                   </div>
 
                   <p className="whitespace-pre-line text-[13.5px] leading-relaxed text-texto">{m.texto}</p>
+
+                  {m.referencias && m.referencias.length > 0 && (
+                    <div
+                      className="flex flex-col gap-1.5 rounded-[14px] border border-linha/80 bg-superficie/60 px-3 py-2.5"
+                      data-ia-referencias
+                    >
+                      <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-texto-3">
+                        <BookOpen className="h-3.5 w-3.5 text-violeta-3" aria-hidden />
+                        <span>Referências científicas</span>
+                      </div>
+                      <ul className="flex flex-col gap-1.5">
+                        {m.referencias.map((ref, idx) => (
+                          <li key={`${ref.citacao}-${idx}`} className="text-[11.5px] leading-snug text-texto-2">
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="font-semibold text-texto">{ref.citacao}</span>
+                              {ref.url && (
+                                <a
+                                  href={ref.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex flex-none items-center gap-0.5 text-[11px] font-medium text-violeta-3 hover:underline"
+                                >
+                                  <span>PubMed</span>
+                                  <ExternalLink className="h-3 w-3" aria-hidden />
+                                </a>
+                              )}
+                            </div>
+                            {ref.resumo && <p className="mt-0.5 text-[11px] text-texto-3">{ref.resumo}</p>}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
 
                   {m.troca_sugerida && (
                     <div className="flex flex-col gap-2.5 rounded-[16px] border border-linha bg-superficie/75 p-3" data-ia-troca-card>

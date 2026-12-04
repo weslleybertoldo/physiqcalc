@@ -9,8 +9,12 @@ import type {
   DiaMapa30,
   EvolucaoCargaItem,
   ExtrasSnapshotIa,
+  GradeDiaSnapshotIa,
+  RefeicaoSnapshotIa,
+  RotinaDetalheIa,
   SerieResumoIa,
   SnapshotAnonimizado,
+  TreinoPuladoIa,
   TrocaSugerida,
 } from "./tipos";
 
@@ -80,6 +84,54 @@ export function calcularAdesaoRotinas(rotinasAtivas: number, feitasNoPeriodo: nu
   const esperado = rotinasAtivas * diasNoPeriodo;
   if (esperado <= 0) return null;
   return Math.max(0, Math.min(100, Math.round((feitasNoPeriodo / esperado) * 100)));
+}
+
+/** Calcula os detalhes de adesão de cada rotina ativa nos últimos N dias (respeitando dias_semana 1=seg..7=dom). */
+export function calcularDetalhesRotinas(
+  rotinas: Array<{ id: string; nome: string; tipo: string; horario: string | null; dias_semana: number[]; arquivada_em: string | null }>,
+  feitas: Array<{ rotina_id: string; dia: string }>,
+  hoje: string,
+  diasNoPeriodo = 14,
+): RotinaDetalheIa[] {
+  const ativas = rotinas.filter((r) => !r.arquivada_em);
+  if (ativas.length === 0 || diasNoPeriodo <= 0) return [];
+
+  // Conta quantas ocorrências de cada dia da semana (1=seg..7=dom) existem no período
+  const ocorrenciasDia = new Map<number, number>();
+  for (let i = 0; i < diasNoPeriodo; i++) {
+    const ymd = deslocarData(hoje, -i);
+    const dowJs = diaDaSemanaYmd(ymd); // 0=dom..6=sab
+    const dowIso = dowJs === 0 ? 7 : dowJs; // 1=seg..7=dom
+    ocorrenciasDia.set(dowIso, (ocorrenciasDia.get(dowIso) ?? 0) + 1);
+  }
+
+  const feitasPorRotina = new Map<string, Set<string>>();
+  for (const f of feitas) {
+    if (!f?.rotina_id || !f?.dia) continue;
+    let s = feitasPorRotina.get(f.rotina_id);
+    if (!s) {
+      s = new Set<string>();
+      feitasPorRotina.set(f.rotina_id, s);
+    }
+    s.add(String(f.dia).slice(0, 10));
+  }
+
+  return ativas.slice(0, 15).map((r) => {
+    const dias = Array.isArray(r.dias_semana) && r.dias_semana.length > 0 ? r.dias_semana : [1, 2, 3, 4, 5, 6, 7];
+    const esperado = Math.max(
+      1,
+      dias.reduce((acc, d) => acc + (ocorrenciasDia.get(d) ?? 0), 0),
+    );
+    const feitasCount = feitasPorRotina.get(r.id)?.size ?? 0;
+    return {
+      rotina: r.nome.trim().slice(0, 80),
+      tipo: r.tipo || "habito",
+      horario: r.horario ?? null,
+      feitas_14d: feitasCount,
+      esperado_14d: esperado,
+      adesao_pct: Math.max(0, Math.min(100, Math.round((feitasCount / esperado) * 100))),
+    };
+  });
 }
 
 /** Agrega a evolução real de carga (kg) nos exercícios com >= 2 datas nos últimos 30 dias. */
@@ -235,17 +287,80 @@ export function montarSnapshotAnonimizado(
     (extras?.diasSemanaPlanejados ?? []).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6),
   );
   const faltasPorDia: Record<string, number> = {};
+  const feitosPorDow = new Map<number, number>();
+  const faltasPorDow = new Map<number, number>();
   if (diasPlanejados.size > 0) {
-    // Conta faltas nos últimos 28 dias fechados (até ontem) para os dias planejados da semana
+    // Conta feitos e faltas nos últimos 28 dias fechados (até ontem) para os dias planejados da semana
     for (let i = 28; i >= 1; i--) {
       const d = deslocarData(hoje, -i);
       const dow = diaDaSemanaYmd(d);
-      if (diasPlanejados.has(dow) && !datasTreinosSet.has(d)) {
+      if (!diasPlanejados.has(dow)) continue;
+      if (datasTreinosSet.has(d)) {
+        feitosPorDow.set(dow, (feitosPorDow.get(dow) ?? 0) + 1);
+      } else {
+        faltasPorDow.set(dow, (faltasPorDow.get(dow) ?? 0) + 1);
         const rot = NOMES_DIA_SEMANA[dow];
         faltasPorDia[rot] = (faltasPorDia[rot] ?? 0) + 1;
       }
     }
   }
+
+  // Grade semanal completa (dia -> treinos montados + exercícios + feitos/faltas no mês)
+  const ordemDow = [1, 2, 3, 4, 5, 6, 0]; // Segunda..Domingo
+  const gradePorDow = new Map((extras?.gradeSemanal ?? []).map((g) => [g.diaIdx, g]));
+  const gradeSemanal: GradeDiaSnapshotIa[] = [];
+  const treinosPulados: TreinoPuladoIa[] = [];
+  for (const dow of ordemDow) {
+    const g = gradePorDow.get(dow);
+    if (!g || (g.treinos.length === 0 && g.exercicios.length === 0)) continue;
+    const feitos = feitosPorDow.get(dow) ?? 0;
+    const faltas = faltasPorDow.get(dow) ?? 0;
+    const diaRot = NOMES_DIA_SEMANA[dow];
+    gradeSemanal.push({
+      dia: diaRot,
+      treinos: g.treinos.slice(0, 4),
+      exercicios: g.exercicios.slice(0, 14),
+      feitos_30d: feitos,
+      faltas_30d: faltas,
+    });
+    if (faltas > 0) {
+      treinosPulados.push({
+        treino: g.treinos.join(" + ") || `Treino de ${diaRot}`,
+        dia: diaRot,
+        faltas,
+        feitos,
+      });
+    }
+  }
+  treinosPulados.sort((a, b) => b.faltas - a.faltas || a.feitos - b.feitos);
+
+  // Refeições de hoje (Dieta Interativa hoje/cardápio padrão + dieta prescrita pelo nutricionista, se houver)
+  const refeicoesHoje: RefeicaoSnapshotIa[] = [];
+  const refsInterativas = dieta.dias[hoje] ?? dieta.cardapio_padrao ?? [];
+  for (const r of refsInterativas.slice(0, 8)) {
+    if (!r.itens || r.itens.length === 0) continue;
+    let rKcal = 0;
+    let rProt = 0;
+    const itensTxt: string[] = [];
+    for (const it of r.itens.slice(0, 8)) {
+      const ti = totaisItem(it);
+      rKcal += ti.kcal;
+      rProt += ti.proteina_g;
+      itensTxt.push(`${it.nome} (${Math.round(it.gramas)}g)`);
+    }
+    refeicoesHoje.push({
+      refeicao: r.nome,
+      horario: r.horario ?? null,
+      kcal: Math.round(rKcal),
+      proteina_g: Math.round(rProt),
+      itens: itensTxt,
+      origem: "interativa",
+    });
+  }
+  for (const rp of (extras?.refeicoesPrescritasHoje ?? []).slice(0, 8)) {
+    refeicoesHoje.push(rp);
+  }
+
   const evolucaoCargas = calcularEvolucaoCargas(extras?.seriesUltimos30d ?? []);
 
   // Mapa visual dos 30 dias
@@ -276,15 +391,22 @@ export function montarSnapshotAnonimizado(
     dias_verdes_dieta: diasVerdes,
     dias_registrados_dieta: nDiasDieta,
     top_alimentos_caloricos: topAlimentos,
+    ...(refeicoesHoje.length > 0 ? { refeicoes_hoje: refeicoesHoje } : {}),
     treinos_feitos_mes: datasTreinosSet.size,
     treinos_meta_mes: diasSemanaMeta,
     faltas_por_dia_semana: faltasPorDia,
+    ...(gradeSemanal.length > 0 ? { grade_semanal: gradeSemanal } : {}),
+    ...(treinosPulados.length > 0 ? { treinos_pulados_30d: treinosPulados } : {}),
+    ...(extras?.catalogoExercicios && Object.keys(extras.catalogoExercicios).length > 0
+      ? { catalogo_exercicios: extras.catalogoExercicios }
+      : {}),
     evolucao_cargas: evolucaoCargas,
     media_sono_min: mediaSonoMin,
     noites_sono_registradas: sonos.length,
     origem_sono: origemSono,
     media_passos: mediaPassos,
     rotinas_adesao_pct: extras?.rotinasAdesaoPct ?? null,
+    ...(extras?.rotinasDetalhes && extras.rotinasDetalhes.length > 0 ? { rotinas_detalhes: extras.rotinasDetalhes } : {}),
     mapa_30_dias: mapa30,
     mes_anterior: avaliacaoAnterior
       ? {
