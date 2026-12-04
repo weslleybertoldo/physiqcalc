@@ -324,6 +324,7 @@ export function ConsultoriaOnline({ visivel }: { visivel: boolean }) {
   const [gerandoPix, setGerandoPix] = useState(false);
   const [pixAberto, setPixAberto] = useState<CompraConsultoriaPendente | null>(null);
   const [folhaHorario, setFolhaHorario] = useState<{ modo: "agendar" | "reagendar"; item: ConsultoriaAgendada | null } | null>(null);
+  const [confirmarCancelar, setConfirmarCancelar] = useState<ConsultoriaAgendada | null>(null);
   const [cancelandoId, setCancelandoId] = useState<string | null>(null);
 
   const q = useQuery({
@@ -364,14 +365,11 @@ export function ConsultoriaOnline({ visivel }: { visivel: boolean }) {
   };
 
   const cancelar = async (c: ConsultoriaAgendada) => {
-    const ok = window.confirm(
-      `Deseja cancelar a consultoria de ${formatarDataHoraSP(c.inicio)}?\n\nAtenção: ${AVISO_SEM_REEMBOLSO}`,
-    );
-    if (!ok) return;
     setCancelandoId(c.id);
     try {
       await cancelarConsultoria(c.id);
       toast.success("Consultoria cancelada (sem reembolso conforme política).");
+      setConfirmarCancelar(null);
       atualizar();
     } catch (e) {
       toast.error(mensagemErroConsultoria(e));
@@ -563,7 +561,7 @@ export function ConsultoriaOnline({ visivel }: { visivel: boolean }) {
                       <button
                         type="button"
                         disabled={cancelandoId === c.id}
-                        onClick={() => void cancelar(c)}
+                        onClick={() => setConfirmarCancelar(c)}
                         data-btn-cancelar-consultoria={c.id}
                         className="inline-flex h-8 items-center gap-1 rounded-[10px] border border-[rgba(244,63,94,.3)] px-2.5 text-[11.5px] font-semibold text-rosa-3 disabled:opacity-50"
                       >
@@ -592,6 +590,38 @@ export function ConsultoriaOnline({ visivel }: { visivel: boolean }) {
         aoMudar={(v) => !v && setPixAberto(null)}
         aoConfirmarPago={atualizar}
       />
+      <PainelDeslizante
+        aberto={Boolean(confirmarCancelar)}
+        aoMudar={(v) => !v && setConfirmarCancelar(null)}
+        titulo="Cancelar consultoria?"
+      >
+        {confirmarCancelar && (
+          <div className="flex flex-col gap-3.5 pt-1" data-sheet-consultoria-cancelar>
+            <p className="text-[13px] leading-relaxed text-texto-2">
+              Você está prestes a cancelar a consultoria marcada para{" "}
+              <b className="text-texto">{formatarDataHoraSP(confirmarCancelar.inicio)}</b>.
+            </p>
+            <div className="flex items-start gap-2 rounded-[12px] border border-rosa/30 bg-rosa/10 p-3 text-[12.5px] leading-relaxed text-rosa-3">
+              <AlertTriangle aria-hidden className="mt-0.5 h-4 w-4 flex-none" />
+              <span>{AVISO_SEM_REEMBOLSO}</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <Botao variante="g" onClick={() => setConfirmarCancelar(null)} disabled={cancelandoId !== null}>
+                Manter
+              </Botao>
+              <Botao
+                variante="w"
+                icone={X}
+                disabled={cancelandoId !== null}
+                onClick={() => void cancelar(confirmarCancelar)}
+                data-confirmar-cancelar-consultoria
+              >
+                {cancelandoId ? "Cancelando…" : "Sim, cancelar"}
+              </Botao>
+            </div>
+          </div>
+        )}
+      </PainelDeslizante>
     </div>
   );
 }
