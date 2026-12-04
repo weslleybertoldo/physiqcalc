@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlarmClock, Ban, BellRing, CalendarDays, Download, Moon, Receipt, Settings, Sun, Trash2, Volume2, Watch } from "lucide-react";
+import { AlarmClock, Ban, BellRing, CalendarDays, Download, MessageSquarePlus, Moon, Receipt, Settings, Sun, Trash2, Volume2, Watch } from "lucide-react";
 import { useResumoFinanceiro } from "@/financeiro/useResumoFinanceiro";
 import { lerSomDescanso, nomeDoSom, type SomDescanso } from "@/lib/somDescanso";
 import { useSessao } from "@/nucleo/sessao";
@@ -14,6 +14,7 @@ import { chipDePagamentos, diaCurto, inicioDaAgenda, linhaDoAluno, proximosAgend
 import { RodapePerfil } from "@/app-aluno/perfil/pecas/RodapePerfil";
 import { SheetExcluir } from "@/app-aluno/perfil/pecas/SheetExcluir";
 import { SheetExportar } from "@/app-aluno/perfil/pecas/SheetExportar";
+import { SheetFeedback } from "@/app-aluno/perfil/pecas/SheetFeedback";
 import { SheetLembrete } from "@/app-aluno/perfil/pecas/SheetLembrete";
 import { SheetSom } from "@/app-aluno/perfil/pecas/SheetSom";
 import { CLASSE_PAGINA_APP, TituloApp } from "@/app-aluno/perfil/pecas/TopoItem";
@@ -24,7 +25,7 @@ import { Chip } from "@/ui/premium/Chip";
 import { GrupoLista, ItemLista } from "@/ui/premium/Lista";
 import { useTema } from "@/ui/tema/useTema";
 
-type Folha = "lembrete" | "som" | "exportar" | "excluir" | null;
+type Folha = "lembrete" | "som" | "feedback" | "exportar" | "excluir" | null;
 
 /**
  * Aba Perfil do app do aluno (W7 — spec 4.3, tela 5): engrenagem (Conta), card do aluno, Meus profissionais (WhatsApp — P24;
@@ -143,6 +144,7 @@ export default function Perfil() {
             )}
             <ItemLista icone={tema === "claro" ? Sun : Moon} rotulo="Aparência" para="/perfil/aparencia"
               valor={<span data-perfil-tema-valor>{tema === "claro" ? "Claro" : "Escuro"}</span>} />
+            <ItemLista icone={MessageSquarePlus} rotulo="Enviar feedback ou erro" aoTocar={() => setFolha("feedback")} />
           </GrupoLista>
         </>
       )}
@@ -159,6 +161,9 @@ export default function Perfil() {
           <SheetLembrete aberto={folha === "lembrete"} aoMudar={(v) => setFolha(v ? "lembrete" : null)} valor={lembrete} aoSalvar={setLembrete} />
           <SheetSom aberto={folha === "som"} aoMudar={(v) => setFolha(v ? "som" : null)} valor={som} aoEscolher={setSom} />
         </>
+      )}
+      {!reduzido && (
+        <SheetFeedback aberto={folha === "feedback"} aoMudar={(v) => setFolha(v ? "feedback" : null)} />
       )}
       <SheetExportar aberto={folha === "exportar"} aoMudar={(v) => setFolha(v ? "exportar" : null)} />
       <SheetExcluir aberto={folha === "excluir"} aoMudar={(v) => setFolha(v ? "excluir" : null)} />
