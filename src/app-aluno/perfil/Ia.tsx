@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -13,9 +13,10 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { CLASSE_PAGINA_APP } from "@/app-aluno/perfil/pecas/TopoItem";
 import { perguntarPhysiqIa } from "@/ia/api";
-import { aplicarTrocaNaDietaDeHoje, formatarMinutosSono, montarSnapshotAnonimizado } from "@/ia/regras";
+import { aplicarTrocaNaDietaDeHoje, formatarMinutosSono } from "@/ia/regras";
 import type { MensagemChatIa, TrocaSugerida } from "@/ia/tipos";
 import { usePhysiqIa } from "@/ia/usePhysiqIa";
+import { useSnapshotIa } from "@/ia/useSnapshotIa";
 import { Botao } from "@/ui/premium/Botao";
 import { Cartao } from "@/ui/premium/Cartao";
 import { Chip } from "@/ui/premium/Chip";
@@ -48,10 +49,7 @@ export default function Ia() {
   const fimRef = useRef<HTMLDivElement | null>(null);
 
   const avaliacaoAnterior = estado?.avaliacoes?.[0] ?? null;
-  const snapshot = useMemo(
-    () => (uid ? montarSnapshotAnonimizado(uid, estado?.ciclo ?? null, avaliacaoAnterior) : null),
-    [uid, estado?.ciclo, avaliacaoAnterior],
-  );
+  const snapshot = useSnapshotIa(uid, estado?.ciclo ?? null, avaliacaoAnterior);
 
   const usoHoje = estado?.uso_hoje ?? 0;
   const limiteDiario = estado?.limite_diario ?? 20;
@@ -330,24 +328,28 @@ export default function Ia() {
 
           {/* Atalhos rápidos + barra de envio */}
           <div className="sticky bottom-[88px] z-20 flex flex-col gap-2 rounded-[20px] bg-fundo/95 pt-2 backdrop-blur">
-            <div className="flex items-center gap-2">
-              <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-0.5">
-                {ATALHOS.map((a) => (
-                  <button
-                    key={a.rotulo}
-                    type="button"
-                    disabled={enviando}
-                    onClick={() => void enviar(a.pergunta)}
-                    data-ia-atalho={a.rotulo}
-                    className="flex-none rounded-full border border-linha bg-superficie px-3 py-1.5 text-[11.5px] font-medium text-texto-2 transition-colors hover:border-violeta-2/50 hover:text-texto"
-                  >
-                    {a.rotulo}
-                  </button>
-                ))}
-              </div>
-              <span className="flex-none pl-1 text-[11px] font-semibold text-texto-3" data-ia-cota>
-                {usoHoje}/{limiteDiario}
+            <div className="flex items-center justify-between gap-2 px-0.5">
+              <span className="text-[11px] font-medium text-texto-3">Sugestões rápidas</span>
+              <span
+                className="flex-none rounded-full border border-linha bg-superficie px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-texto-2"
+                data-ia-cota
+              >
+                {usoHoje}/{limiteDiario} hoje
               </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {ATALHOS.map((a) => (
+                <button
+                  key={a.rotulo}
+                  type="button"
+                  disabled={enviando}
+                  onClick={() => void enviar(a.pergunta)}
+                  data-ia-atalho={a.rotulo}
+                  className="rounded-full border border-linha bg-superficie px-3 py-1.5 text-[11.5px] font-medium text-texto-2 transition-colors hover:border-violeta-2/50 hover:text-texto"
+                >
+                  {a.rotulo}
+                </button>
+              ))}
             </div>
 
             <form

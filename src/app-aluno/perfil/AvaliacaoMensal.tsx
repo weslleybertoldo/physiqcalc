@@ -18,9 +18,10 @@ import { cn } from "@/lib/utils";
 import { CLASSE_PAGINA_APP } from "@/app-aluno/perfil/pecas/TopoItem";
 import { gerarAvaliacaoMensalIa } from "@/ia/api";
 import { baixarPdfAvaliacaoMensal } from "@/ia/pdfAvaliacao";
-import { formatarMinutosSono, montarSnapshotAnonimizado } from "@/ia/regras";
+import { formatarMinutosSono } from "@/ia/regras";
 import type { ResumoAvaliacaoMensal } from "@/ia/tipos";
 import { atualizarCacheEstadoIa, usePhysiqIa } from "@/ia/usePhysiqIa";
+import { useSnapshotIa } from "@/ia/useSnapshotIa";
 import { Botao } from "@/ui/premium/Botao";
 import { Cartao } from "@/ui/premium/Cartao";
 import { Chip } from "@/ui/premium/Chip";
@@ -48,10 +49,7 @@ export default function AvaliacaoMensal() {
     (ativaIdx === 0 && avaliacaoRecente) ? avaliacaoRecente : (avaliacoes[ativaIdx]?.resumo ?? null);
   const avaliacaoAnterior = avaliacoes[ativaIdx + 1] ?? null;
 
-  const snapshotAtual = useMemo(
-    () => (uid ? montarSnapshotAnonimizado(uid, estado?.ciclo ?? null, avaliacoes[0] ?? null) : null),
-    [uid, estado?.ciclo, avaliacoes],
-  );
+  const snapshotAtual = useSnapshotIa(uid, estado?.ciclo ?? null, avaliacoes[0] ?? null);
 
   const salvarPesoRapido = async () => {
     const num = Number(pesoInput.replace(",", "."));

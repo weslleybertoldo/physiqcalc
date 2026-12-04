@@ -3,7 +3,16 @@ import { lerEstadoDieta, salvarEstadoDieta } from "@/dieta-interativa/persistenc
 import { calcularMetaCientifica } from "@/dieta-interativa/metaCientifica";
 import { ALIMENTOS_BASE, buscarAlimentosBase } from "@/dieta-interativa/alimentosBase";
 import type { ItemRefeicaoLivre } from "@/dieta-interativa/tipos";
-import type { AvaliacaoMensalSalva, CicloIa, DiaMapa30, SnapshotAnonimizado, TrocaSugerida } from "./tipos";
+import type {
+  AvaliacaoMensalSalva,
+  CicloIa,
+  DiaMapa30,
+  EvolucaoCargaItem,
+  ExtrasSnapshotIa,
+  SerieResumoIa,
+  SnapshotAnonimizado,
+  TrocaSugerida,
+} from "./tipos";
 
 /**
  * Decisão comercial do Weslley (02/12/2026):
@@ -58,6 +67,64 @@ function lerSonoCacheSeguro(uid: string): SonoLocalLite[] {
   }
 }
 
+const NOMES_DIA_SEMANA = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"] as const;
+
+function diaDaSemanaYmd(ymd: string): number {
+  const [a, m, d] = ymd.split("-").map(Number);
+  return new Date(Date.UTC(a, m - 1, d)).getUTCDay();
+}
+
+/** Calcula adesão percentual às rotinas diárias ativas em um período. */
+export function calcularAdesaoRotinas(rotinasAtivas: number, feitasNoPeriodo: number, diasNoPeriodo: number): number | null {
+  if (rotinasAtivas <= 0 || diasNoPeriodo <= 0) return null;
+  const esperado = rotinasAtivas * diasNoPeriodo;
+  if (esperado <= 0) return null;
+  return Math.max(0, Math.min(100, Math.round((feitasNoPeriodo / esperado) * 100)));
+}
+
+/** Agrega a evolução real de carga (kg) nos exercícios com >= 2 datas nos últimos 30 dias. */
+export function calcularEvolucaoCargas(series: SerieResumoIa[]): EvolucaoCargaItem[] {
+  const porExercicio = new Map<string, Map<string, number>>();
+  for (const s of series) {
+    const ex = (s.exercicio || "").trim();
+    const dt = (s.data_treino || "").slice(0, 10);
+    const peso = Number(s.peso);
+    if (!ex || !/^\d{4}-\d{2}-\d{2}$/.test(dt) || !Number.isFinite(peso) || peso <= 0) continue;
+    let dias = porExercicio.get(ex);
+    if (!dias) {
+      dias = new Map<string, number>();
+      porExercicio.set(ex, dias);
+    }
+    const prev = dias.get(dt) ?? 0;
+    if (peso > prev) dias.set(dt, peso);
+  }
+
+  const resultado: Array<EvolucaoCargaItem & { diasCount: number }> = [];
+  for (const [exercicio, mapaDias] of porExercicio.entries()) {
+    const datas = [...mapaDias.keys()].sort();
+    if (datas.length < 2) continue;
+    const meio = Math.floor(datas.length / 2);
+    const primeiraMetade = datas.slice(0, meio);
+    const segundaMetade = datas.slice(meio);
+    const cargaAnterior = Math.max(...primeiraMetade.map((d) => mapaDias.get(d) ?? 0));
+    const cargaAtual = Math.max(...segundaMetade.map((d) => mapaDias.get(d) ?? 0));
+    const diff = cargaAtual - cargaAnterior;
+    const status: EvolucaoCargaItem["status"] = diff >= 0.5 ? "subiu" : diff <= -0.5 ? "caiu" : "estagnado";
+    resultado.push({
+      exercicio,
+      carga_anterior_kg: Math.round(cargaAnterior * 10) / 10,
+      carga_atual_kg: Math.round(cargaAtual * 10) / 10,
+      status,
+      diasCount: datas.length,
+    });
+  }
+
+  return resultado
+    .sort((a, b) => b.diasCount - a.diasCount || Math.abs(b.carga_atual_kg - b.carga_anterior_kg) - Math.abs(a.carga_atual_kg - a.carga_anterior_kg))
+    .slice(0, 6)
+    .map(({ diasCount: _d, ...item }) => item);
+}
+
 /**
  * Monta snapshot 100% ANONIMIZADO dos últimos 14–30 dias a partir dos dados reais do aluno.
  * NUNCA inclui nome, e-mail, CPF, telefone ou identificador pessoal.
@@ -66,6 +133,7 @@ export function montarSnapshotAnonimizado(
   uid: string,
   ciclo: CicloIa | null,
   avaliacaoAnterior: AvaliacaoMensalSalva | null = null,
+  extras?: ExtrasSnapshotIa,
 ): SnapshotAnonimizado {
   const hoje = dataHojeSP();
   const dieta = lerEstadoDieta(uid);
@@ -94,7 +162,7 @@ export function montarSnapshotAnonimizado(
   let somaProt = 0;
   let somaGord = 0;
   let diasVerdes = 0;
-  const alimentosMap = new Map<string, { nome: string; kcal: number; gordura_g: number; refeicao?: string }>();
+  const alimentosMap = new Map<string, { alimento: string; kcal: number; gordura_g: number; refeicao?: string }>();
   const statusDiaDieta = new Map<string, "verde" | "amarelo" | "vermelho">();
 
   for (const d of diasKeys) {
@@ -112,7 +180,7 @@ export function montarSnapshotAnonimizado(
         const atual = alimentosMap.get(it.nome);
         if (!atual || ti.kcal > atual.kcal) {
           alimentosMap.set(it.nome, {
-            nome: it.nome,
+            alimento: it.nome,
             kcal: Math.round(ti.kcal),
             gordura_g: Math.round(ti.gordura_g * 10) / 10,
             refeicao: r.nome,
@@ -156,6 +224,30 @@ export function montarSnapshotAnonimizado(
       ? "Manual"
       : null;
 
+  // Treinos reais dos últimos 30 dias (PowerSync: tb_treino_concluido + treino_historico + séries concluídas)
+  const limite30d = deslocarData(hoje, -29);
+  const datasTreinosSet = new Set(
+    (extras?.datasTreinosConcluidos ?? [])
+      .map((d) => String(d).slice(0, 10))
+      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= limite30d && d <= hoje),
+  );
+  const diasPlanejados = new Set(
+    (extras?.diasSemanaPlanejados ?? []).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6),
+  );
+  const faltasPorDia: Record<string, number> = {};
+  if (diasPlanejados.size > 0) {
+    // Conta faltas nos últimos 28 dias fechados (até ontem) para os dias planejados da semana
+    for (let i = 28; i >= 1; i--) {
+      const d = deslocarData(hoje, -i);
+      const dow = diaDaSemanaYmd(d);
+      if (diasPlanejados.has(dow) && !datasTreinosSet.has(d)) {
+        const rot = NOMES_DIA_SEMANA[dow];
+        faltasPorDia[rot] = (faltasPorDia[rot] ?? 0) + 1;
+      }
+    }
+  }
+  const evolucaoCargas = calcularEvolucaoCargas(extras?.seriesUltimos30d ?? []);
+
   // Mapa visual dos 30 dias
   const mapa30: DiaMapa30[] = [];
   for (let i = 29; i >= 0; i--) {
@@ -164,12 +256,12 @@ export function montarSnapshotAnonimizado(
     mapa30.push({
       dia: d,
       dieta: statusDiaDieta.get(d) ?? "vazio",
-      treino: false,
+      treino: datasTreinosSet.has(d),
       sono_ok: s ? s.minutos_dormidos >= 420 : false,
     });
   }
 
-  const diasSemanaMeta = (perfil?.dias_treino_semana ?? 4) * 4;
+  const diasSemanaMeta = (diasPlanejados.size > 0 ? diasPlanejados.size : (perfil?.dias_treino_semana ?? 4)) * 4;
 
   return {
     objetivo: perfil ? (objetivoRotulo[perfil.objetivo] ?? perfil.objetivo) : "Melhorar composição corporal",
@@ -184,15 +276,15 @@ export function montarSnapshotAnonimizado(
     dias_verdes_dieta: diasVerdes,
     dias_registrados_dieta: nDiasDieta,
     top_alimentos_caloricos: topAlimentos,
-    treinos_feitos_mes: 0,
+    treinos_feitos_mes: datasTreinosSet.size,
     treinos_meta_mes: diasSemanaMeta,
-    faltas_por_dia_semana: {},
-    evolucao_cargas: [],
+    faltas_por_dia_semana: faltasPorDia,
+    evolucao_cargas: evolucaoCargas,
     media_sono_min: mediaSonoMin,
     noites_sono_registradas: sonos.length,
     origem_sono: origemSono,
     media_passos: mediaPassos,
-    rotinas_adesao_pct: null,
+    rotinas_adesao_pct: extras?.rotinasAdesaoPct ?? null,
     mapa_30_dias: mapa30,
     mes_anterior: avaliacaoAnterior
       ? {
