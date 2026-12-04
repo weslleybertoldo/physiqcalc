@@ -16,11 +16,13 @@ import { ehPorTempo, metaSegundos } from "../porTempo";
 import { cargaDaLinha, formatarCarga, linhaDoExercicio, observacaoDoTreino, prescricaoDoExercicio, type Prescricao, type PrescricaoTreino } from "../prescricao";
 import { proximaSerie } from "../proxima";
 import { restaurarExercicio } from "../remocao";
+import { removerExercicioAdicionadoNoDia } from "../troca";
 import type { Academia, DiaSlot, Exercicio, GrupoExercicio, InfoSubstituicao, ItemRemovidoDia, SerieComMemoria } from "../tipos";
 import { useAcoesSeries, useOrdemExercicios } from "../useAcoesSeries";
 import { CartaoTreino } from "./CartaoTreino";
 import { AlcaArrastar, LinhaExercicio, type EstadoLinha } from "./LinhaExercicio";
 import { SeriesDoExercicio } from "./SeriesDoExercicio";
+import { SheetAdicionarExercicio } from "./SheetAdicionarExercicio";
 import { SheetAnotacoes } from "./SheetAnotacoes";
 import { SheetFicha } from "./SheetFicha";
 import { SheetHistoricoExercicio } from "./SheetHistoricoExercicio";
@@ -50,7 +52,7 @@ export interface PropsSlot {
   aoConcluirSerie: (a: { nome: string; numero: number; exercicioId: string; ultima: boolean; depois: string | null; descanso: number | null }) => void;
   aoMudarConcluido: (concluido: boolean) => void;
   aoTrocarTreino: () => void;
-  aoAdicionarTreino: () => void;
+  podeAdicionarExercicio?: boolean;
   aoTirarDoDia: () => void;
   aoAcademia: () => void;
   aoCompartilharConcluido?: () => void;
@@ -72,6 +74,7 @@ export function TreinoDoSlot(p: PropsSlot) {
   const [comAnotacao, setComAnotacao] = useState<Set<string>>(new Set());
   const [trocar, setTrocar] = useState<{ ex: Exercicio; origemId: string; pessoal: boolean; substituindo: InfoSubstituicao | null } | null>(null);
   const [remover, setRemover] = useState<{ ex: Exercicio; origemId: string } | null>(null);
+  const [adicionandoEx, setAdicionandoEx] = useState(false);
   const [minimizado, setMinimizado] = useListaMinimizada(p.dateKey, slot.slot_idx, { emAndamento: p.emAndamento, concluido: p.concluido });
   // o minimizado vale mesmo sem exercício (ao reabrir a aba os exercícios chegam um instante depois: a lista nasce fechada, sem
   // abrir e fechar) e, minimizada, o nome continua tocável — sem exercício nada a minimizar, mas nunca preso escondido (os
@@ -154,6 +157,28 @@ export function TreinoDoSlot(p: PropsSlot) {
   const abrirRemover = (ge: GrupoExercicio) => {
     if (p.concluido) return toast.error("Treino já concluído — desmarque antes de remover exercícios.");
     if (seriesDe(ge.tb_exercicios.id).some((s) => s.concluida)) return toast.error("Este exercício já tem série concluída hoje — desfaça as séries antes de remover.");
+    if (ge.adicionadoNoDia) {
+      void confirmar({
+        titulo: `Remover "${ge.tb_exercicios.nome}" de ${p.dateLabel}?`,
+        descricao: "Este exercício foi adicionado só para hoje.",
+        rotuloConfirmar: "Remover",
+        perigo: true,
+      }).then(async (sim) => {
+        if (!sim) return;
+        try {
+          await removerExercicioAdicionadoNoDia(
+            db,
+            { userId, grupoId: grupo.id, slotIdx: slot.slot_idx, dateKey: p.dateKey },
+            ge.tb_exercicios.id,
+          );
+          toast.success(`Removido de hoje: ${ge.tb_exercicios.nome}`);
+        } catch (e) {
+          console.error("[Treino] remover exercício extra:", e);
+          toast.error("Não deu para remover o exercício. Tente de novo.");
+        }
+      });
+      return;
+    }
     setRemover({ ex: ge.tb_exercicios, origemId: ge.substituindo?.id ?? ge.tb_exercicios.id });
   };
 
@@ -311,7 +336,15 @@ export function TreinoDoSlot(p: PropsSlot) {
         nome={grupo.nome}
         concluido={p.concluido}
         aoTrocar={p.aoTrocarTreino}
-        aoAdicionar={p.aoAdicionarTreino}
+        podeAdicionarExercicio={Boolean(p.podeAdicionarExercicio || slot.grupoPessoal)}
+        aoAdicionarExercicio={() => {
+          if (p.concluido) {
+            toast.error("Treino já concluído — desmarque antes de adicionar exercícios.");
+            return;
+          }
+          setMinimizado(false);
+          setAdicionandoEx(true);
+        }}
         aoAlternarConcluido={() => void acoes.alternarConcluido()}
         aoReordenar={() => {
           setAbertoId(null);
@@ -341,6 +374,18 @@ export function TreinoDoSlot(p: PropsSlot) {
             );
           }
         }}
+      />
+      <SheetAdicionarExercicio
+        alvo={adicionandoEx ? {
+          userId,
+          grupoId: grupo.id,
+          grupoNome: grupo.nome,
+          slotIdx: slot.slot_idx,
+          dateKey: p.dateKey,
+          dateLabel: p.dateLabel,
+          idsNoTreino: itens.map((g) => g.exercicio_id),
+        } : null}
+        aoFechar={() => setAdicionandoEx(false)}
       />
       <SheetRemoverExercicio
         alvo={remover ? { userId, exercicio: { id: remover.ex.id, nome: remover.ex.nome }, origemId: remover.origemId, grupoId: grupo.id, grupoNome: grupo.nome,

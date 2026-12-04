@@ -12,6 +12,7 @@ import {
 
 const ALUNO = "11111111-1111-4111-8111-111111111111";
 const MIGRATION = readFileSync(resolve(__dirname, "../../supabase-principal/migrations/20261012200000_wa1_acessos.sql"), "utf-8");
+const MIGRATION_ADD_EX = readFileSync(resolve(__dirname, "../../supabase-principal/migrations/20261204010000_acesso_adicionar_exercicio.sql"), "utf-8");
 
 /** Os parâmetros de uma função da migration, na ordem (o PostgREST chama a RPC pelo NOME de cada um). */
 function parametros(sql: string, funcao: string): string[] {
@@ -21,27 +22,35 @@ function parametros(sql: string, funcao: string): string[] {
 }
 
 describe("W-A P2: as regras da função acessos", () => {
-  it("as listas: as 2 ações, as 4 chaves e os níveis de cada uma — as mesmas da acessos_salvar (o banco)", () => {
-    expect([...ACOES_DE_ACESSOS]).toEqual(["ler", "salvar"]);
-    expect([...CHAVES_DE_ACESSO]).toEqual(["acesso_app", "diario_alimentar", "acesso_link", "dieta"]);
-    expect(MIGRATION).toContain("p_chave not in ('acesso_app', 'diario_alimentar', 'acesso_link', 'dieta')");
-    expect(MIGRATION).toContain("(p_chave = 'dieta' and p_valor not in ('ver', 'mexer'))");
-    expect(MIGRATION).toContain("(p_chave <> 'dieta' and p_valor not in ('bloqueado', 'liberado'))");
+  it("as listas: as 3 ações, as 5 chaves e os níveis de cada uma — as mesmas da acessos_salvar (o banco)", () => {
+    expect([...ACOES_DE_ACESSOS]).toEqual(["ler", "salvar", "meu_treino"]);
+    expect([...CHAVES_DE_ACESSO]).toEqual(["acesso_app", "diario_alimentar", "acesso_link", "dieta", "treino_adicionar_exercicio"]);
+    expect(MIGRATION_ADD_EX).toContain("p_chave not in ('acesso_app', 'diario_alimentar', 'acesso_link', 'dieta', 'treino_adicionar_exercicio')");
+    expect(MIGRATION_ADD_EX).toContain("(p_chave = 'dieta' and p_valor not in ('ver', 'mexer'))");
+    expect(MIGRATION_ADD_EX).toContain("(p_chave <> 'dieta' and p_valor not in ('bloqueado', 'liberado'))");
     expect(NIVEIS_DA_CHAVE).toEqual({
-      acesso_app: ["bloqueado", "liberado"], diario_alimentar: ["bloqueado", "liberado"], acesso_link: ["bloqueado", "liberado"], dieta: ["ver", "mexer"],
+      acesso_app: ["bloqueado", "liberado"],
+      diario_alimentar: ["bloqueado", "liberado"],
+      acesso_link: ["bloqueado", "liberado"],
+      dieta: ["ver", "mexer"],
+      treino_adicionar_exercicio: ["bloqueado", "liberado"],
     });
   });
 
   it("a RPC de cada ação com os parâmetros da migration (nome por nome)", () => {
     const ler = lerPedidoDeAcessos({ acao: "ler", aluno: ALUNO });
     const salvar = lerPedidoDeAcessos({ acao: "salvar", aluno: ALUNO, chave: "dieta", valor: "mexer" });
-    if (!ler.ok || !salvar.ok) throw new Error("um pedido válido foi recusado");
+    const meuTreino = lerPedidoDeAcessos({ acao: "meu_treino" });
+    if (!ler.ok || !salvar.ok || !meuTreino.ok) throw new Error("um pedido válido foi recusado");
     const c1 = chamadaDeAcessos(ler.pedido);
     const c2 = chamadaDeAcessos(salvar.pedido);
+    const c3 = chamadaDeAcessos(meuTreino.pedido);
     expect(c1).toEqual({ rpc: RPC_DE_ACESSOS.ler, args: { p_aluno: ALUNO } });
     expect(c2).toEqual({ rpc: RPC_DE_ACESSOS.salvar, args: { p_aluno: ALUNO, p_chave: "dieta", p_valor: "mexer" } });
+    expect(c3).toEqual({ rpc: RPC_DE_ACESSOS.meu_treino, args: {} });
     expect(Object.keys(c1.args)).toEqual(parametros(MIGRATION, "acessos_ler"));
-    expect(Object.keys(c2.args)).toEqual(parametros(MIGRATION, "acessos_salvar"));
+    expect(Object.keys(c2.args)).toEqual(parametros(MIGRATION_ADD_EX, "acessos_salvar"));
+    expect(Object.keys(c3.args)).toEqual(parametros(MIGRATION_ADD_EX, "meu_acesso_adicionar_exercicio"));
   });
 
   it("o aluno vai em minúsculas; os campos a mais do corpo caem (paciente_id, user_id, por, alterado_por)", () => {

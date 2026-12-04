@@ -12,6 +12,7 @@ export interface LinhasDeAcesso {
   diario_alimentar: NivelDoApp;
   acesso_link: NivelDoApp;
   dieta: NivelDaDieta;
+  treino_adicionar_exercicio?: NivelDoApp;
 }
 
 /** A última mudança de uma chave (o "Mudado por <nome> em dd/mm hh:mm" da linha). */

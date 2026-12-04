@@ -37,6 +37,9 @@ export interface ExercicioAlvo {
   isPessoal?: boolean;
 }
 
+/** Prefixo usado em exercicio_origem_id para exercícios adicionados só no treino de hoje (sem alterar a ficha fixa). */
+export const PREFIXO_EXTRA_DIA = "extra:";
+
 export interface ItemTreino {
   exercicio_id: string;
   exercicio_usuario_id?: string;
@@ -44,6 +47,8 @@ export interface ItemTreino {
   tb_exercicios: ExercicioAlvo;
   /** Preenchido quando o item veio de uma substituição */
   substituindo?: { id: string; nome: string; escopo: "dia" | "definitiva"; trocadoEm: string | null };
+  /** Preenchido quando o item foi adicionado só no treino de hoje */
+  adicionadoNoDia?: boolean;
 }
 
 /** Exercício que saiu do treino por uma remoção (linha sem exercício novo) */
@@ -58,6 +63,14 @@ export interface ItemRemovido {
 /** Linha sem exercício novo = remoção do exercício de origem */
 export function ehRemocao(sub: Substituicao): boolean {
   return !sub.exercicio_novo_id && !sub.exercicio_novo_usuario_id;
+}
+
+/** Linha com prefixo extra: e data_treino = exercício adicionado só no treino daquele dia */
+export function ehAdicaoDoDia(sub: Substituicao): boolean {
+  return typeof sub.exercicio_origem_id === "string"
+    && sub.exercicio_origem_id.startsWith(PREFIXO_EXTRA_DIA)
+    && Boolean(sub.data_treino)
+    && !ehRemocao(sub);
 }
 
 /** Data (YYYY-MM-DD, fuso local) em que a troca foi feita — usada pro selo "trocado" */
@@ -111,7 +124,7 @@ export function aplicarSubstituicoes(
 ): ItemTreino[] {
   if (subs.length === 0) return itens;
 
-  return itens.flatMap((item) => {
+  const base = itens.flatMap((item) => {
     const sub = resolverSubstituicao(subs, {
       grupoId: ctx.grupoId,
       slotIdx: ctx.slotIdx,
@@ -140,6 +153,30 @@ export function aplicarSubstituicoes(
       },
     }];
   });
+
+  // Anexa exercícios adicionados só no treino deste dia (sem alterar a ficha fixa)
+  const presentes = new Set(base.map((i) => i.exercicio_id));
+  const extras = subs
+    .filter((s) => ehAdicaoDoDia(s) && s.grupo_id === ctx.grupoId && (s.slot_idx ?? 0) === ctx.slotIdx && s.data_treino === ctx.dateKey)
+    .sort((a, b) => String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")));
+
+  let proximaOrdem = base.reduce((m, i) => Math.max(m, i.ordem), 0) + 1;
+  for (const s of extras) {
+    const novoId = s.exercicio_novo_usuario_id || s.exercicio_novo_id;
+    if (!novoId || presentes.has(novoId)) continue;
+    const novo = exerciciosPorId.get(novoId);
+    if (!novo) continue;
+    presentes.add(novo.id);
+    base.push({
+      exercicio_id: novo.id,
+      exercicio_usuario_id: novo.isPessoal ? novo.id : undefined,
+      ordem: proximaOrdem++,
+      tb_exercicios: novo,
+      adicionadoNoDia: true,
+    });
+  }
+
+  return base;
 }
 
 /**

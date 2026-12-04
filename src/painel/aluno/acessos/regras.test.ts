@@ -14,21 +14,30 @@ const pronto = (series: "ver" | "mexer"): EstadoDasSeries => ({ tipo: "pronto", 
 
 describe("W-A P4 — as 6 linhas da aba Acessos (spec §4.1)", () => {
   it("a ordem e os níveis da tabela da spec (com a cor: neutro · azul · verde)", () => {
-    expect(LINHAS_DE_ACESSO.map((l) => l.chave)).toEqual(["acesso_app", "treino_series", "dieta", "diario_alimentar", "acesso_link", "rotinas"]);
+    expect(LINHAS_DE_ACESSO.map((l) => l.chave)).toEqual([
+      "acesso_app", "treino_series", "treino_adicionar_exercicio", "dieta", "diario_alimentar", "acesso_link", "rotinas",
+    ]);
     expect(LINHAS_DE_ACESSO.map((l) => l.rotulo)).toEqual([
-      "Acesso ao app", "Treino — séries", "Dieta", "Diário alimentar com fotos", "Envio de fotos pelo link", "Rotinas",
+      "Acesso ao app", "Treino — séries", "Treino — adicionar exercício", "Dieta", "Diário alimentar com fotos", "Envio de fotos pelo link", "Rotinas",
     ]);
     const niveis = Object.fromEntries(LINHAS_DE_ACESSO.map((l) => [l.chave, l.niveis.map((n) => `${n.rotulo}/${n.tom}`)]));
     expect(niveis.acesso_app).toEqual(["Bloqueado/neutro", "Liberado/verde"]);
     expect(niveis.treino_series).toEqual(["Só ver/azul", "Pode mexer/verde"]);
+    expect(niveis.treino_adicionar_exercicio).toEqual(["Bloqueado/neutro", "Liberado/verde"]);
     expect(niveis.dieta).toEqual(["Só ver/azul", "Pode mexer/verde"]);
     expect(niveis.rotinas).toEqual(["Sempre liberadas/verde"]);
   });
 
-  it("quando aparece: as séries só com Treino; o diário e o link só com nutricionista de verdade; o resto sempre", () => {
-    expect(linhasVisiveis(acessos()).map((l) => l.chave)).toEqual(["acesso_app", "treino_series", "dieta", "diario_alimentar", "acesso_link", "rotinas"]);
-    expect(linhasVisiveis(acessos({ modulos: ["nutricao"] })).map((l) => l.chave)).toEqual(["acesso_app", "dieta", "diario_alimentar", "acesso_link", "rotinas"]);
-    expect(linhasVisiveis(acessos({ modulos: ["treino"], tem_nutricionista: false })).map((l) => l.chave)).toEqual(["acesso_app", "treino_series", "dieta", "rotinas"]);
+  it("quando aparece: as linhas de treino só com Treino; o diário e o link só com nutricionista de verdade; o resto sempre", () => {
+    expect(linhasVisiveis(acessos()).map((l) => l.chave)).toEqual([
+      "acesso_app", "treino_series", "treino_adicionar_exercicio", "dieta", "diario_alimentar", "acesso_link", "rotinas",
+    ]);
+    expect(linhasVisiveis(acessos({ modulos: ["nutricao"] })).map((l) => l.chave)).toEqual([
+      "acesso_app", "dieta", "diario_alimentar", "acesso_link", "rotinas",
+    ]);
+    expect(linhasVisiveis(acessos({ modulos: ["treino"], tem_nutricionista: false })).map((l) => l.chave)).toEqual([
+      "acesso_app", "treino_series", "treino_adicionar_exercicio", "dieta", "rotinas",
+    ]);
   });
 
   it("a dica das rotinas só aponta para o card Rotinas do Resumo quando ele existe (a P6)", () => {

@@ -112,3 +112,48 @@ export async function restaurarTroca(db: BancoLocal, a: Omit<AlvoTroca, "grupoPe
     [a.userId, a.grupoId, a.origemId, a.dateKey],
   );
 }
+
+export interface AlvoAdicionarExercicioDia {
+  userId: string;
+  grupoId: string;
+  slotIdx: number;
+  dateKey: string;
+}
+
+/** Adiciona um exercício extra SÓ no treino deste dia (via exercicio_substituicao_usuario com prefixo extra:, sem alterar a ficha fixa). */
+export async function adicionarExercicioNoDia(
+  db: BancoLocal,
+  a: AlvoAdicionarExercicioDia,
+  novo: ExercicioQueEntra,
+): Promise<void> {
+  const origemId = `extra:${novo.id}`;
+  const existentes = await db.getAll<{ id: string }>(
+    `SELECT id FROM exercicio_substituicao_usuario
+     WHERE user_id = ? AND grupo_id = ? AND slot_idx = ? AND exercicio_origem_id = ? AND data_treino = ?`,
+    [a.userId, a.grupoId, a.slotIdx, origemId, a.dateKey],
+  );
+  if (existentes.length > 0) throw new JaEstaNoTreino("o exercício já foi adicionado hoje");
+
+  const agora = new Date().toISOString();
+  const novoGlobalId = novo.isPessoal ? null : novo.id;
+  const novoPessoalId = novo.isPessoal ? novo.id : null;
+  await db.execute(
+    `INSERT INTO exercicio_substituicao_usuario
+       (id, user_id, grupo_id, slot_idx, exercicio_origem_id, exercicio_novo_id, exercicio_novo_usuario_id, data_treino, created_at, updated_at)
+     VALUES (uuid(), ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [a.userId, a.grupoId, a.slotIdx, origemId, novoGlobalId, novoPessoalId, a.dateKey, agora, agora],
+  );
+}
+
+/** Remove um exercício que foi adicionado só no treino de hoje (apaga a linha extra: daquele dia). */
+export async function removerExercicioAdicionadoNoDia(
+  db: BancoLocal,
+  a: AlvoAdicionarExercicioDia,
+  exercicioId: string,
+): Promise<void> {
+  await db.execute(
+    `DELETE FROM exercicio_substituicao_usuario
+     WHERE user_id = ? AND grupo_id = ? AND slot_idx = ? AND exercicio_origem_id = ? AND data_treino = ?`,
+    [a.userId, a.grupoId, a.slotIdx, `extra:${exercicioId}`, a.dateKey],
+  );
+}

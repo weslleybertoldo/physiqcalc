@@ -20,7 +20,8 @@ import { chaveData, rotuloDiaCurto } from "@/treino/datas";
 import { chipDoSlot, letrasDaSemana } from "@/treino/letras";
 import type { DiaSlot, SerieComMemoria } from "@/treino/tipos";
 import { useCronometroTreino } from "@/treino/useCronometroTreino";
-import { descansoGuardadoAtivo, lerDescanso } from "@/treino/useDescanso";
+import { cancelarDescansoSalvo, descansoGuardadoAtivo, lerDescanso } from "@/treino/useDescanso";
+import { usePodeAdicionarExercicio } from "@/treino/usePodeAdicionarExercicio";
 import { useLembreteDoTreino } from "@/treino/useLembreteDoTreino";
 import { useTreinoDoDia } from "@/treino/useTreinoDoDia";
 import { CartaoDescanso } from "@/treino/ui/CartaoDescanso";
@@ -137,9 +138,16 @@ function TreinoAberto({ userId }: { userId: string }) {
         : null,
     [slotDoCronometro, userId, t.selecionada, seriesDoSlot],
   );
+  const podeAdicionarExercicio = usePodeAdicionarExercicio();
+  const pararDescanso = useCallback(() => {
+    cancelarDescansoSalvo();
+    setDescanso((d) => (d.ativo ? { ...d, ativo: false } : d));
+  }, []);
+
   const aoConcluirPeloCronometro = useCallback(async () => {
+    pararDescanso();
     if (slotDoCronometro) await t.marcarSlotConcluido(t.selecionada, slotDoCronometro.slot_idx);
-  }, [slotDoCronometro, t]);
+  }, [slotDoCronometro, t, pararDescanso]);
   const cron = useCronometroTreino(alvoCron, aoConcluirPeloCronometro);
   useEffect(() => {
     setEstadoCron(cron.estado ? { dateKey: cron.estado.dateKey, grupoNome: cron.estado.grupoNome } : null);
@@ -165,8 +173,11 @@ function TreinoAberto({ userId }: { userId: string }) {
     (slot: DiaSlot, a: { nome: string; numero: number; exercicioId: string; ultima: boolean; depois: string | null; descanso: number | null }) => {
       // OK em qualquer série inicia o treino (se nenhum estiver rodando)
       if (iniciarTreinoSeParado(t.selecionada, slot.grupo!.nome)) toast.success("Treino iniciado");
-      // última série do treino: não há o que descansar — o cronômetro pergunta "Treino foi concluído?"
-      if (a.ultima) return;
+      // última série do treino: não há o que descansar — cancela descanso em andamento e o cronômetro pergunta "Treino foi concluído?"
+      if (a.ultima) {
+        pararDescanso();
+        return;
+      }
       setDescanso({
         ativo: true,
         exercicioNome: a.nome,
@@ -306,11 +317,12 @@ function TreinoAberto({ userId }: { userId: string }) {
             }}
             aoConcluirSerie={(a) => aoConcluirSerie(slot, a)}
             aoMudarConcluido={(feito) => {
+              if (feito) pararDescanso();
               t.marcarLocal(t.selecionada, slot.slot_idx, feito);
               if (feito && t.academia) void t.salvarPesosNaAcademia(t.academia, true);
             }}
             aoTrocarTreino={() => setAlterar({ modo: "trocar", slot_idx: slot.slot_idx })}
-            aoAdicionarTreino={() => setAlterar({ modo: "adicionar", slot_idx: -1 })}
+            podeAdicionarExercicio={podeAdicionarExercicio}
             aoTirarDoDia={() => {
               void confirmar({ titulo: `Tirar "${slot.grupo!.nome}" de ${dateLabel}?`, descricao: "As séries deste treino no dia são apagadas.",
                 rotuloConfirmar: "Tirar do dia", perigo: true })

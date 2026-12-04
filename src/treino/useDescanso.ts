@@ -54,6 +54,12 @@ function limpar(): void {
   }
 }
 
+/** Cancela qualquer descanso em andamento (localStorage + notificação nativa), usado ao concluir o treino. */
+export function cancelarDescansoSalvo(): void {
+  limpar();
+  void cancelTimerNotification();
+}
+
 /** Há um descanso correndo (ou pausado) guardado no aparelho? (abre o card de novo depois de recarregar) */
 export function descansoGuardadoAtivo(): boolean {
   const s = lerDescanso();
@@ -208,8 +214,11 @@ export function useDescanso(o: OpcoesDescanso) {
         void cancelTimerNotification();
         if (!avisouRef.current) {
           avisouRef.current = true;
-          void tocarFim();
-          vibrarFim();
+          // No APK o TimerForegroundService já tocou e vibrou em segundo plano; repetir aqui causava apito duplo ao voltar pro app.
+          if (!nativo()) {
+            void tocarFim();
+            vibrarFim();
+          }
         }
         limpar();
       } else {
