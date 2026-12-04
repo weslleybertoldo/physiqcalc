@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Scale, Sparkles, X } from "lucide-react";
+import { Scale, Sparkles } from "lucide-react";
 import { Botao } from "@/ui/premium/Botao";
-import { Cartao } from "@/ui/premium/Cartao";
+import { PainelDeslizante } from "@/ui/premium/Sheet";
 import { usePhysiqIa } from "../usePhysiqIa";
 
 /**
@@ -20,9 +20,8 @@ export function PopupPesoMensal() {
   const [erro, setErro] = useState<string | null>(null);
   const [fechadoSessao, setFechadoSessao] = useState(false);
 
-  if (!elegivelPlano || !estado?.mostrar_popup_peso || fechadoSessao) return null;
-
-  const ultimoPeso = estado.ciclo.ultimo_peso_kg;
+  const aberto = Boolean(elegivelPlano && estado?.mostrar_popup_peso && !fechadoSessao);
+  const ultimoPeso = estado?.ciclo.ultimo_peso_kg ?? null;
 
   const abrirFormulario = () => {
     setPesoTexto(ultimoPeso ? String(ultimoPeso).replace(".", ",") : "");
@@ -61,43 +60,27 @@ export function PopupPesoMensal() {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 backdrop-blur-sm sm:items-center"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="titulo-popup-peso-mensal"
-      data-popup-peso-mensal
+    <PainelDeslizante
+      aberto={aberto}
+      aoMudar={(v) => {
+        if (!v) void adiar();
+      }}
+      titulo={
+        <span className="flex items-center gap-2">
+          <Scale className="h-4 w-4 text-violeta-3" aria-hidden />
+          Hora de atualizar seu peso
+        </span>
+      }
+      descricao="Ciclo mensal fechado — libera sua Avaliação Mensal com a Physiq IA"
     >
-      <Cartao className="w-full max-w-[390px] p-5 shadow-2xl">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-10 w-10 flex-none items-center justify-center rounded-[14px] bg-violeta/20 text-violeta-3">
-              <Scale className="h-5 w-5" aria-hidden />
-            </span>
-            <div>
-              <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-violeta-3">Ciclo mensal fechado</div>
-              <h2 id="titulo-popup-peso-mensal" className="text-[16px] font-bold leading-snug text-texto">
-                Hora de atualizar seu peso
-              </h2>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => void adiar()}
-            aria-label="Fechar por hoje"
-            className="flex h-8 w-8 items-center justify-center rounded-[10px] text-texto-3 hover:bg-superficie hover:text-texto"
-          >
-            <X className="h-4 w-4" aria-hidden />
-          </button>
-        </div>
-
-        <p className="mt-3 text-[13px] leading-relaxed text-texto-2">
+      <div className="flex flex-col gap-3" data-popup-peso-mensal>
+        <p className="text-[13px] leading-relaxed text-texto-2">
           Já se passou <strong>1 mês</strong> desde o seu último ciclo. Atualize seu peso de hoje para liberar sua{" "}
           <strong className="text-texto">Avaliação Mensal com a Physiq IA</strong> (dieta, treinos, sono e plano pro próximo mês).
         </p>
 
         {!modoFormulario ? (
-          <div className="mt-4 flex flex-col gap-2">
+          <div className="mt-1 flex flex-col gap-2">
             <Botao variante="w" className="w-full" onClick={abrirFormulario} data-popup-peso-agora>
               <Sparkles className="h-4 w-4" aria-hidden />
               Preencher agora
@@ -107,7 +90,7 @@ export function PopupPesoMensal() {
             </Botao>
           </div>
         ) : (
-          <div className="mt-4 flex flex-col gap-3">
+          <div className="mt-1 flex flex-col gap-3">
             <label className="flex flex-col gap-1.5">
               <span className="text-[12px] font-semibold text-texto-2">
                 Seu peso atual (kg){ultimoPeso ? ` · anterior: ${ultimoPeso} kg` : ""}
@@ -134,7 +117,7 @@ export function PopupPesoMensal() {
             </div>
           </div>
         )}
-      </Cartao>
-    </div>
+      </div>
+    </PainelDeslizante>
   );
 }

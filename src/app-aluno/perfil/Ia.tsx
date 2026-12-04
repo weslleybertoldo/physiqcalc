@@ -19,6 +19,7 @@ import { usePhysiqIa } from "@/ia/usePhysiqIa";
 import { Botao } from "@/ui/premium/Botao";
 import { Cartao } from "@/ui/premium/Cartao";
 import { Chip } from "@/ui/premium/Chip";
+import { PainelDeslizante } from "@/ui/premium/Sheet";
 
 const ATALHOS = [
   { rotulo: "Ajustar jantar", pergunta: "O que posso melhorar na minha alimentação para bater minha meta de calorias sem passar fome?" },
@@ -380,31 +381,32 @@ export default function Ia() {
         </>
       )}
 
-      {/* Modal de confirmação antes de alterar a Dieta de hoje */}
-      {trocaConfirmar && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 backdrop-blur-sm sm:items-center"
-          role="dialog"
-          aria-modal="true"
-          data-ia-confirmar-troca
-        >
-          <Cartao className="w-full max-w-[380px] p-5">
-            <h2 className="text-[16px] font-bold text-texto">Aplicar troca na dieta de hoje?</h2>
-            <p className="mt-2 text-[13px] leading-relaxed text-texto-2">
-              Vamos substituir <strong className="text-texto">{trocaConfirmar.troca.antes}</strong> por{" "}
-              <strong className="text-verde-3">{trocaConfirmar.troca.depois}</strong> no seu dia de hoje. Você pode editar depois quando quiser.
-            </p>
-            <div className="mt-4 flex gap-2">
-              <Botao variante="g" onClick={() => setTrocaConfirmar(null)}>
-                Cancelar
-              </Botao>
-              <Botao variante="w" className="flex-1" onClick={confirmarTroca} data-ia-confirmar-troca-ok>
-                Sim, aplicar hoje
-              </Botao>
-            </div>
-          </Cartao>
-        </div>
-      )}
+      {/* Painel animado de confirmação antes de alterar a Dieta de hoje */}
+      <PainelDeslizante
+        aberto={Boolean(trocaConfirmar)}
+        aoMudar={(v) => {
+          if (!v) setTrocaConfirmar(null);
+        }}
+        titulo="Aplicar troca na dieta de hoje?"
+        descricao="Você pode editar depois na aba Dieta quando quiser."
+        rodape={
+          <div className="flex gap-2">
+            <Botao variante="g" onClick={() => setTrocaConfirmar(null)}>
+              Cancelar
+            </Botao>
+            <Botao variante="w" className="flex-1" onClick={confirmarTroca} data-ia-confirmar-troca-ok>
+              Sim, aplicar hoje
+            </Botao>
+          </div>
+        }
+      >
+        {trocaConfirmar && (
+          <p className="text-[13.5px] leading-relaxed text-texto-2" data-ia-confirmar-troca>
+            Vamos substituir <strong className="text-texto">{trocaConfirmar.troca.antes}</strong> por{" "}
+            <strong className="text-verde-3">{trocaConfirmar.troca.depois}</strong> no seu dia de hoje.
+          </p>
+        )}
+      </PainelDeslizante>
     </div>
   );
 }
