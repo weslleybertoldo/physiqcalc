@@ -21,6 +21,7 @@ import {
 } from "./pecas/regras";
 import { CLASSE_PAGINA_APP, TopoItem } from "./pecas/TopoItem";
 import { confirmarConsulta, mensagemErroAgenda, minhasRegrasAgenda, type ConsultaAluno, type ProfissionalDaAgenda } from "./agenda/api";
+import { ConsultoriaOnline } from "./agenda/ConsultoriaOnline";
 import { SheetDesistir, SheetMarcar, SheetReagendar, type ContextoDaConsulta } from "./agenda/Folhas";
 
 /** Cor do status (desmarcado = rosa; confirmado = verde; esperando o aluno = âmbar; o resto, neutro). */
@@ -269,9 +270,13 @@ export default function Agenda() {
       ) : regrasFalhou && semConsultas ? (
         avisoRegras
       ) : nadaAinda ? (
-        <EstadoVazio icone={CalendarDays} titulo="Nenhuma consulta marcada" texto="As consultas que o seu profissional marcar aparecem aqui, para você confirmar." />
+        <>
+          <ConsultoriaOnline visivel={Boolean(uid) && online} />
+          <EstadoVazio icone={CalendarDays} titulo="Nenhuma consulta marcada" texto="As consultas que o seu profissional marcar aparecem aqui, para você confirmar." />
+        </>
       ) : (
         <>
+          <ConsultoriaOnline visivel={Boolean(uid) && online} />
           {avisoRegras}
           {destaque ? (
             <Cartao brilho className="px-4 py-3.5" data-agenda-confirmar={destaque.id}>
