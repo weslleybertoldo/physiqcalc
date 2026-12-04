@@ -41,6 +41,10 @@ const RESEND_FROM = Deno.env.get("RESEND_FROM") ?? "";
 const SITE_URL = Deno.env.get("SITE_URL") ?? "";
 const log = criarLog("feedback", { avisar: avisarErro });
 
+const URL_API_PROPRIA = "https://api-principal.physiqcalc.com.br";
+const urlPropria = (u: string | null | undefined): string | null =>
+  u ? u.replace(SUPABASE_URL.replace(/\/+$/, ""), URL_API_PROPRIA) : null;
+
 const POR_PAGINA = 20;
 const freioEnvio = criarFreio(10, 60 * 60_000);
 const freioUpload = criarFreio(20, 60 * 60_000);
@@ -220,7 +224,7 @@ Deno.serve(async (req) => {
           .from(BUCKET_FEEDBACKS)
           .createSignedUrl(d.foto_path, 7 * 24 * 60 * 60);
         if (eAss) log.aviso({ codigo: "assinar_foto_email_falhou", schema });
-        fotoUrl = assinada?.signedUrl ?? null;
+        fotoUrl = urlPropria(assinada?.signedUrl ?? null);
       }
 
       const destino = destinoEmailFeedback(schema, emailUsuario);
@@ -309,7 +313,7 @@ Deno.serve(async (req) => {
           log.aviso({ codigo: "assinar_fotos_master_falhou", schema });
         } else if (Array.isArray(urls)) {
           for (const u of urls) {
-            if (u.path && u.signedUrl) mapaFotos.set(u.path, u.signedUrl);
+            if (u.path && u.signedUrl) mapaFotos.set(u.path, urlPropria(u.signedUrl) ?? u.signedUrl);
           }
         }
       }
