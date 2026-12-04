@@ -38,6 +38,7 @@ import { chaveDoFreio, ipDoPedido } from "../_shared/entrar-senha-regras.ts";
 import { lerAvisoDaConta } from "../_shared/mp-conta-regras.ts";
 import { cancelarAssinaturasDasMatriculas, matriculaEncerradaPeloVinculo } from "../_shared/app-sem-profissional.ts";
 import { lerReferenciaAluno, lerReferenciaCalc, type Schema } from "../_shared/financeiro-regras.ts";
+import { lerReferenciaConsultoria } from "../_shared/consultoria-regras.ts";
 import {
   COLUNAS_COBRANCA,
   aplicarPagamentoMp,
@@ -109,6 +110,41 @@ async function tratarPagamento(id: string, schemaPedido: Schema | null, p: Prazo
   const pay = achado.recurso;
   const schema = achado.schema;
   const db = dbDe(schema);
+
+  // 0) Consultoria online ao vivo (Bloco 3): physiq:<schema>:consultoria:<compra_id>
+  const refCons = lerReferenciaConsultoria(pay.external_reference);
+  if (refCons) {
+    if (refCons.schema !== schema) return "outro_ambiente";
+    const { data: comp, error: eComp } = await db
+      .from("consultoria_compras")
+      .select("id, status, mp_payment_id")
+      .eq("id", refCons.compraId)
+      .maybeSingle();
+    if (eComp) throw eComp;
+    if (!comp) return "consultoria_inexistente";
+    const linha = comp as { id: string; status: string; mp_payment_id: string | null };
+    if (linha.mp_payment_id && linha.mp_payment_id !== String(pay.id)) return "consultoria_outro_pagamento";
+    if (pay.status === "approved" && linha.status === "pendente") {
+      const agora = new Date().toISOString();
+      const { error: eUpd } = await db
+        .from("consultoria_compras")
+        .update({ status: "pago", mp_payment_id: String(pay.id), pago_em: agora, updated_at: agora })
+        .eq("id", linha.id)
+        .eq("status", "pendente");
+      if (eUpd) throw eUpd;
+      return "consultoria_paga";
+    }
+    if ((pay.status === "cancelled" || pay.status === "rejected") && linha.status === "pendente") {
+      const { error: eUpd } = await db
+        .from("consultoria_compras")
+        .update({ status: "cancelado", updated_at: new Date().toISOString() })
+        .eq("id", linha.id)
+        .eq("status", "pendente");
+      if (eUpd) throw eUpd;
+      return "consultoria_cancelada";
+    }
+    return `consultoria_${pay.status ?? "ignorado"}`;
+  }
 
   // 1) cobrança nova (pagamentos-aluno): a referência traz a matrícula e a cobrança
   const ref = lerReferenciaAluno(pay.external_reference);
