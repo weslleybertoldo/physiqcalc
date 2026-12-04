@@ -16,6 +16,8 @@ export function mensagemErroIa(codigo: string): string {
       return "Sem internet. Confira a conexão e tente de novo.";
     case "sem_login":
       return "Sua sessão expirou. Entre de novo para usar a Physiq IA.";
+    case "plano_necessario":
+      return "A Physiq IA faz parte do plano Treino + Alimentação.";
     case "muitas_acoes":
     case "limite_diario":
       return "Você atingiu o limite de 20 mensagens de hoje. Amanhã sua cota renova automaticamente.";

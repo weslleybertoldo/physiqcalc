@@ -40,6 +40,19 @@ export interface EvolucaoCargaItem {
   status: "subiu" | "estagnado" | "caiu";
 }
 
+export interface SerieResumoIa {
+  exercicio: string;
+  data_treino: string;
+  peso: number;
+}
+
+export interface ExtrasSnapshotIa {
+  datasTreinosConcluidos?: string[];
+  diasSemanaPlanejados?: number[];
+  seriesUltimos30d?: SerieResumoIa[];
+  rotinasAdesaoPct?: number | null;
+}
+
 export interface SnapshotAnonimizado {
   objetivo: string;
   peso_atual_kg: number | null;
@@ -52,7 +65,7 @@ export interface SnapshotAnonimizado {
   media_gordura_14d: number | null;
   dias_verdes_dieta: number;
   dias_registrados_dieta: number;
-  top_alimentos_caloricos: Array<{ nome: string; kcal: number; gordura_g: number; refeicao?: string }>;
+  top_alimentos_caloricos: Array<{ alimento: string; kcal: number; gordura_g: number; refeicao?: string }>;
   treinos_feitos_mes: number;
   treinos_meta_mes: number;
   faltas_por_dia_semana: Record<string, number>;
