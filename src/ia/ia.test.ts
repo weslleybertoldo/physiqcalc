@@ -16,8 +16,10 @@ import {
   calcularAdesaoRotinas,
   calcularDetalhesRotinas,
   calcularEvolucaoCargas,
+  calcularVolumeSemanalMusculos,
   montarSnapshotAnonimizado,
   podeUsarPhysiqIa,
+  resumirEvolucaoCorporal,
 } from "./regras";
 
 describe("Physiq IA — sanitização LGPD, dados reais, parser JSON e guardas de plano", () => {
@@ -269,5 +271,44 @@ describe("Base científica curada + PubMed anti-alucinação", () => {
     );
     expect(validas).toHaveLength(1);
     expect(validas[0].url).toBe(candidatas[0].url);
+  });
+
+  it("calcula volume semanal por grupo muscular e resume evolução corporal/medidas sem PII", () => {
+    const hoje = "2026-12-04";
+    const series = [
+      ...Array.from({ length: 12 }, () => ({ exercicio: "Supino Reto", data_treino: "2026-12-02", peso: 60, grupo_muscular: "Peito" })),
+      ...Array.from({ length: 4 }, () => ({ exercicio: "Mesa Flexora", data_treino: "2026-12-03", peso: 40, grupo_muscular: "Posterior de Coxa" })),
+    ];
+    const vol = calcularVolumeSemanalMusculos(series, hoje);
+    expect(vol.find((v) => v.musculo === "Peito")).toMatchObject({ series_7d: 12, status: "ideal" });
+    expect(vol.find((v) => v.musculo === "Posterior de Coxa")).toMatchObject({ series_7d: 4, status: "baixo" });
+
+    const av1 = {
+      id: "t:1", idOriginal: "1", origem: "treino" as const, data: "2026-11-01", criadoEm: null, metodo: "bioimpedancia" as const,
+      titulo: "Bioimpedância", tipo: "Bioimpedância", autor: { id: null, nome: "Personal", papel: "personal" as const },
+      sexo: "M" as const, idade: 30, peso: 84, altura: 178, gordura: 19.5, massaGorda: 16.4, massaMagra: 67.6,
+      massaMuscular: null, agua: null, visceral: null, imc: 26.5, classificacaoImc: null, tmb: null, dobras: [],
+      medidas: { medida_cintura: 88, medida_braco_d: 37 }, observacao: null,
+    };
+    const av2 = {
+      ...av1, id: "t:2", idOriginal: "2", data: "2026-12-01", peso: 83.2, gordura: 17.8, massaGorda: 14.8, massaMagra: 68.4,
+      medidas: { medida_cintura: 85.5, medida_braco_d: 37.8 },
+    };
+    const evo = resumirEvolucaoCorporal([av1, av2], null);
+    expect(evo?.peso_kg).toBe(83.2);
+    expect(evo?.gordura_pct).toBe(17.8);
+    expect(evo?.medidas_atuais?.["Cintura"]).toBe(85.5);
+    expect(evo?.variacao?.cintura_cm).toBe(-2.5);
+    expect(evo?.variacao?.massa_magra_kg).toBe(0.8);
+
+    const snap = montarSnapshotAnonimizado("u-personal", null, null, {
+      seriesUltimos30d: series,
+      equipamentosAcademia: ["Halteres", "Barra", "Polia"],
+      evolucaoCorporal: evo,
+    });
+    const limpo = sanitizarSnapshot(snap) as Record<string, unknown>;
+    expect(limpo.equipamentos_academia).toEqual(["Halteres", "Barra", "Polia"]);
+    expect(Array.isArray(limpo.volume_semanal_musculos)).toBe(true);
+    expect((limpo.evolucao_corporal as Record<string, unknown>)?.peso_kg).toBe(83.2);
   });
 });

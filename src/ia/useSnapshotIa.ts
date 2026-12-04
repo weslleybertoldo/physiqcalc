@@ -1,14 +1,22 @@
 import { useEffect, useMemo, useState } from "react";
 import { lerMinhasRotinas } from "@/aluno-dia/api";
+import { carregarPrincipal, carregarTreino } from "@/evolucao/fontes";
+import { montarSerie } from "@/evolucao/serie";
 import { useAuth } from "@/hooks/useAuth";
 import { planoAtivo, refeicoesDoDia } from "@/nutricao/app/dia";
 import { totaisDosItens } from "@/nutricao/app/dietaUtil";
 import { minhaDieta } from "@/nutricao/app/pacienteApp";
 import { DIAS_SEMANA } from "@/treino/datas";
-import { calcularAdesaoRotinas, calcularDetalhesRotinas, montarSnapshotAnonimizado } from "./regras";
+import {
+  calcularAdesaoRotinas,
+  calcularDetalhesRotinas,
+  montarSnapshotAnonimizado,
+  resumirEvolucaoCorporal,
+} from "./regras";
 import type {
   AvaliacaoMensalSalva,
   CicloIa,
+  EvolucaoCorporalIa,
   ExtrasSnapshotIa,
   GradeDiaInputIa,
   RefeicaoSnapshotIa,
@@ -65,16 +73,18 @@ export function useSnapshotIa(
       const diasPlanejados = new Set<number>();
       const gradeSemanal: GradeDiaInputIa[] = [];
       const catalogoExercicios: Record<string, string[]> = {};
+      const equipamentosAcademia = new Set<string>();
       const seriesUltimos30d: SerieResumoIa[] = [];
+      let evolucaoCorporal: EvolucaoCorporalIa | null = null;
       let rotinasAdesaoPct: number | null = null;
       let rotinasDetalhes: RotinaDetalheIa[] = [];
       const refeicoesPrescritasHoje: RefeicaoSnapshotIa[] = [];
 
-      // 1. Dados reais de Treino, Grade Semanal, Cargas e Catálogo no PowerSync (SQLite local offline-first)
+      // 1. Dados reais de Treino, Grade Semanal, Cargas, Volume por músculo, Catálogo e Equipamentos no PowerSync
       if (treinoUid) {
         try {
           const { powerSyncDb } = await import("@/lib/powersync/PowerSyncProvider");
-          const [concluidos, historico, series, semana, grpExGlobal, grpExUsr, catGlobal, catUsr] = await Promise.all([
+          const [concluidos, historico, series, semana, grpExGlobal, grpExUsr, catGlobal, catUsr, academias] = await Promise.all([
             powerSyncDb.getAll<{ data_treino: string }>(
               "SELECT DISTINCT data_treino FROM tb_treino_concluido WHERE user_id = ? AND data_treino >= ? AND (concluido IS NULL OR concluido != 0)",
               [treinoUid, desde30d],
@@ -83,8 +93,9 @@ export function useSnapshotIa(
               "SELECT iniciado_em FROM treino_historico WHERE user_id = ? AND iniciado_em >= ?",
               [treinoUid, desde30d],
             ),
-            powerSyncDb.getAll<{ data_treino: string; peso: number | null; exercicio: string | null }>(
-              `SELECT s.data_treino, s.peso, COALESCE(e.nome, eu.nome) AS exercicio
+            powerSyncDb.getAll<{ data_treino: string; peso: number | null; exercicio: string | null; grupo_muscular: string | null }>(
+              `SELECT s.data_treino, s.peso, COALESCE(e.nome, eu.nome) AS exercicio,
+                      COALESCE(e.grupo_muscular, eu.grupo_muscular) AS grupo_muscular
                FROM tb_treino_series s
                LEFT JOIN tb_exercicios e ON e.id = s.exercicio_id
                LEFT JOIN tb_exercicios_usuario eu ON eu.id = s.exercicio_usuario_id
@@ -130,6 +141,10 @@ export function useSnapshotIa(
               "SELECT grupo_muscular, nome FROM tb_exercicios_usuario WHERE user_id = ? AND nome IS NOT NULL ORDER BY grupo_muscular, nome",
               [treinoUid],
             ),
+            powerSyncDb.getAll<{ equipamentos: string | null }>(
+              "SELECT equipamentos FROM tb_academias WHERE user_id = ? AND equipamentos IS NOT NULL",
+              [treinoUid],
+            ),
           ]);
 
           for (const r of concluidos ?? []) {
@@ -143,8 +158,23 @@ export function useSnapshotIa(
             if (dt) datasTreinos.add(dt);
             const peso = Number(s?.peso);
             const ex = typeof s?.exercicio === "string" ? s.exercicio.trim() : "";
-            if (dt && ex && Number.isFinite(peso) && peso > 0) {
-              seriesUltimos30d.push({ exercicio: ex, data_treino: dt, peso });
+            const gm = typeof s?.grupo_muscular === "string" ? s.grupo_muscular.trim() : null;
+            if (dt && ex && (Number.isFinite(peso) && peso > 0 || gm)) {
+              seriesUltimos30d.push({ exercicio: ex, data_treino: dt, peso: Number.isFinite(peso) && peso > 0 ? peso : 0, grupo_muscular: gm });
+            }
+          }
+
+          for (const ac of academias ?? []) {
+            if (!ac?.equipamentos) continue;
+            try {
+              const parsed = JSON.parse(ac.equipamentos);
+              if (Array.isArray(parsed)) {
+                for (const eq of parsed) {
+                  if (typeof eq === "string" && eq.trim()) equipamentosAcademia.add(eq.trim());
+                }
+              }
+            } catch {
+              // JSON inválido em equipamentos — ignora
             }
           }
 
@@ -255,12 +285,32 @@ export function useSnapshotIa(
         // Sem nutricionista ou offline — ignora silenciosamente
       }
 
+      // 4. Evolução corporal e medidas reais (Treino + Nutricionista, sem assinar fotos)
+      try {
+        const [parteTreino, partePrincipal] = await Promise.all([
+          treinoUid ? carregarTreino(treinoUid, async () => ({})).catch(() => null) : Promise.resolve(null),
+          carregarPrincipal().catch(() => null),
+        ]);
+        if (parteTreino || partePrincipal) {
+          const serie = montarSerie({
+            treino: parteTreino ?? undefined,
+            principal: partePrincipal ?? undefined,
+            personal: null,
+          });
+          evolucaoCorporal = resumirEvolucaoCorporal(serie.avaliacoes, serie.composicaoAtual);
+        }
+      } catch {
+        // Offline ou sem avaliações — ignora silenciosamente
+      }
+
       if (!cancelado) {
         setExtras({
           datasTreinosConcluidos: [...datasTreinos],
           diasSemanaPlanejados: [...diasPlanejados],
           gradeSemanal,
           catalogoExercicios,
+          equipamentosAcademia: [...equipamentosAcademia],
+          evolucaoCorporal,
           seriesUltimos30d,
           rotinasAdesaoPct,
           rotinasDetalhes,

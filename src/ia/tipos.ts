@@ -44,6 +44,35 @@ export interface SerieResumoIa {
   exercicio: string;
   data_treino: string;
   peso: number;
+  grupo_muscular?: string | null;
+}
+
+export interface VolumeMuscularIa {
+  musculo: string;
+  series_7d: number;
+  media_semanal_30d: number;
+  status: "baixo" | "ideal" | "alto";
+}
+
+export interface EvolucaoCorporalIa {
+  ultima_data: string;
+  peso_kg: number | null;
+  gordura_pct: number | null;
+  massa_magra_kg: number | null;
+  massa_gorda_kg: number | null;
+  imc: number | null;
+  medidas_atuais?: Record<string, number>;
+  variacao?: {
+    periodo_dias: number;
+    peso_kg?: number | null;
+    gordura_pct?: number | null;
+    massa_magra_kg?: number | null;
+    cintura_cm?: number | null;
+    abdomen_cm?: number | null;
+    braco_d_cm?: number | null;
+    coxa_d_cm?: number | null;
+  } | null;
+  historico_peso?: Array<{ data: string; peso_kg: number; gordura_pct?: number | null }>;
 }
 
 export interface GradeDiaInputIa {
@@ -99,6 +128,8 @@ export interface ExtrasSnapshotIa {
   gradeSemanal?: GradeDiaInputIa[];
   catalogoExercicios?: Record<string, string[]>;
   seriesUltimos30d?: SerieResumoIa[];
+  equipamentosAcademia?: string[];
+  evolucaoCorporal?: EvolucaoCorporalIa | null;
   rotinasAdesaoPct?: number | null;
   rotinasDetalhes?: RotinaDetalheIa[];
   refeicoesPrescritasHoje?: RefeicaoSnapshotIa[];
@@ -124,6 +155,9 @@ export interface SnapshotAnonimizado {
   grade_semanal?: GradeDiaSnapshotIa[];
   treinos_pulados_30d?: TreinoPuladoIa[];
   catalogo_exercicios?: Record<string, string[]>;
+  equipamentos_academia?: string[];
+  volume_semanal_musculos?: VolumeMuscularIa[];
+  evolucao_corporal?: EvolucaoCorporalIa | null;
   evolucao_cargas: EvolucaoCargaItem[];
   media_sono_min: number | null;
   noites_sono_registradas: number;

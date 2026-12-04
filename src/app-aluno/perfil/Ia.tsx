@@ -24,10 +24,14 @@ import { Cartao } from "@/ui/premium/Cartao";
 import { Chip } from "@/ui/premium/Chip";
 import { PainelDeslizante } from "@/ui/premium/Sheet";
 
+const PERGUNTA_PERSONAL =
+  "Faça uma análise completa de personal trainer com meus dados reais: 1) Onde estou acertando, 2) Onde estou errando (treinos pulados, volume semanal por músculo, cargas estagnadas, medidas/peso, dieta e sono) e 3) Os 2 ajustes mais importantes para esta semana.";
+
 const ATALHOS = [
+  { rotulo: "Feedback do Personal", pergunta: PERGUNTA_PERSONAL },
   { rotulo: "Ajustar jantar", pergunta: "O que posso melhorar na minha alimentação para bater minha meta de calorias sem passar fome?" },
   { rotulo: "Carga estagnada", pergunta: "Como evoluir minha progressão de cargas nos treinos desta semana?" },
-  { rotulo: "Resumo semanal", pergunta: "Faça um resumo objetivo da minha semana cruzando dieta, treinos e sono." },
+  { rotulo: "Resumo semanal", pergunta: "Faça um resumo objetivo da minha semana cruzando dieta, treinos, medidas e sono." },
 ];
 
 /**
@@ -230,8 +234,19 @@ export default function Ia() {
                   {contextoInicialAvaliacao ? "Vamos aprofundar sua Avaliação Mensal" : "Pronta com seus dados reais"}
                 </div>
                 <p className="text-[13px] leading-relaxed text-texto-2">
-                  Pergunte sobre sua dieta, onde cortar calorias sem passar fome, progressão de cargas no treino ou como seu sono está afetando sua recuperação.
+                  Pergunte sobre sua ficha de treinos, substituições de exercícios, evolução de peso e medidas, dieta, rotinas ou sono — com base científica verificada.
                 </p>
+                <Botao
+                  variante="w"
+                  tamanho="sm"
+                  className="mt-1 w-full"
+                  disabled={enviando || !snapshot}
+                  onClick={() => void enviar(PERGUNTA_PERSONAL)}
+                  data-ia-feedback-personal
+                >
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden />
+                  Ver acertos e erros da minha semana
+                </Botao>
               </Cartao>
             )}
 
@@ -264,24 +279,21 @@ export default function Ia() {
                         <BookOpen className="h-3.5 w-3.5 text-violeta-3" aria-hidden />
                         <span>Referências científicas</span>
                       </div>
-                      <ul className="flex flex-col gap-1.5">
+                      <ul className="flex flex-col gap-1">
                         {m.referencias.map((ref, idx) => (
-                          <li key={`${ref.citacao}-${idx}`} className="text-[11.5px] leading-snug text-texto-2">
-                            <div className="flex items-start justify-between gap-2">
-                              <span className="font-semibold text-texto">{ref.citacao}</span>
-                              {ref.url && (
-                                <a
-                                  href={ref.url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex flex-none items-center gap-0.5 text-[11px] font-medium text-violeta-3 hover:underline"
-                                >
-                                  <span>PubMed</span>
-                                  <ExternalLink className="h-3 w-3" aria-hidden />
-                                </a>
-                              )}
-                            </div>
-                            {ref.resumo && <p className="mt-0.5 text-[11px] text-texto-3">{ref.resumo}</p>}
+                          <li key={`${ref.citacao}-${idx}`} className="flex items-start justify-between gap-2 text-[11.5px] leading-snug">
+                            <span className="min-w-0 font-semibold text-texto">{ref.citacao}</span>
+                            {ref.url && (
+                              <a
+                                href={ref.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex flex-none items-center gap-0.5 text-[11px] font-medium text-violeta-3 hover:underline"
+                              >
+                                <span>PubMed</span>
+                                <ExternalLink className="h-3 w-3" aria-hidden />
+                              </a>
+                            )}
                           </li>
                         ))}
                       </ul>
