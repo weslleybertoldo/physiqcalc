@@ -21,6 +21,7 @@ import { SheetOrientacoes } from "@/nutricao/app/ui/SheetOrientacoes";
 import { SheetPlano } from "@/nutricao/app/ui/SheetPlano";
 import { SheetRefeicao } from "@/nutricao/app/ui/SheetRefeicao";
 import { Botao, BotaoIcone } from "@/ui/premium/Botao";
+import { BotaoFalarComIa } from "@/ia/ui/BotaoFalarComIa";
 import { Cartao } from "@/ui/premium/Cartao";
 import { Chip } from "@/ui/premium/Chip";
 import { Esqueleto, EstadoErro, EstadoSemInternet, EstadoVazio } from "@/ui/premium/Estados";
@@ -90,6 +91,7 @@ function DietaDoApp({
     <div className={CLASSE_PAGINA_APP} data-aba-dieta="pratos">
       <div className="mt-1 flex items-center justify-between gap-3">
         <TituloApp>Dieta</TituloApp>
+        <BotaoFalarComIa origem="dieta" />
       </div>
       <MinhaDieta userId={userId} objetivoInicial={objetivoInicial} />
       {comRotinas && <RotinasDaDieta />}
@@ -343,12 +345,15 @@ function DietaDaNutricionista({ comRotinas }: { comRotinas: boolean }) {
     <div className={CLASSE_PAGINA_APP} data-aba-dieta={marca} data-dieta-dia={dia} data-dieta-hoje={hoje} data-dieta-dia-livre={livre.estado}>
       <div className="mt-1 flex items-center justify-between gap-3">
         <TituloApp>Dieta</TituloApp>
-        {dados && matriculas.length > 0 && (
-          <div className="flex flex-none gap-2">
-            <BotaoIcone icone={NotebookPen} rotulo="Orientações" onClick={() => abrir("orientacoes")} data-abrir-orientacoes />
-            {plano && <BotaoIcone icone={CalendarDays} rotulo="Ver outro dia" onClick={() => abrir("dia")} data-abrir-dia />}
-          </div>
-        )}
+        <div className="flex flex-none items-center gap-2">
+          <BotaoFalarComIa origem="dieta" />
+          {dados && matriculas.length > 0 && (
+            <>
+              <BotaoIcone icone={NotebookPen} rotulo="Orientações" onClick={() => abrir("orientacoes")} data-abrir-orientacoes />
+              {plano && <BotaoIcone icone={CalendarDays} rotulo="Ver outro dia" onClick={() => abrir("dia")} data-abrir-dia />}
+            </>
+          )}
+        </div>
       </div>
 
       {conteudo}

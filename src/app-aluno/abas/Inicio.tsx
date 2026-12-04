@@ -18,6 +18,7 @@ import { Avatar } from "@/ui/premium/Avatar";
 import { BotaoIcone } from "@/ui/premium/Botao";
 import { Esqueleto } from "@/ui/premium/Estados";
 import { Sino } from "@/ui/premium/Sino";
+import { BotaoFalarComIa } from "@/ia/ui/BotaoFalarComIa";
 
 /**
  * As linhas do Início na ordem da tela 1: o treino de hoje; a dieta e as metas lado a lado; as rotinas de hoje (W-A P3 — spec §4.3);
@@ -105,6 +106,7 @@ function Topo({ aoBuscar }: { aoBuscar: () => void }) {
         {profissional && (
           <BotaoIcone icone={LayoutDashboard} rotulo="Painel" onClick={() => { lembrarArea("painel"); navigate("/painel"); }} data-inicio-painel />
         )}
+        <BotaoFalarComIa origem="inicio" />
         <BotaoIcone icone={Search} rotulo="Buscar" onClick={aoBuscar} data-inicio-busca />
         <Sino />
       </div>

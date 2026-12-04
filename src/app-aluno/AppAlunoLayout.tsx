@@ -15,6 +15,7 @@ import { EstadoCarregando } from "@/ui/premium/Estados";
 import { TabBar } from "@/ui/premium/TabBar";
 import { ABAS_APP, abaDaRota, abaDeAbertura, abasVisiveis } from "./catalogoAbas";
 import { PlayEmSegundoPlano } from "./sozinho/pecas/AssinaturaPlay";
+import { PopupPesoMensal } from "@/ia/ui/PopupPesoMensal";
 
 /**
  * hml-18b (H-54, F) — o banco local do treino (PowerSync: ~270 KB + o worker + o wasm do SQLite) num pedaço próprio, carregado só
@@ -53,7 +54,7 @@ function EsqueletoBancoLocal() {
 
 /** Faixas do topo da aba de abertura, na ordem da spec (hml-17: a "não deu para carregar a sua conta" antes de todas; depois a da
  *  mensalidade). */
-const ORDEM_AVISOS = ["FaixaContaNaoCarregou", "FaixaMensalidade"];
+const ORDEM_AVISOS = ["FaixaContaNaoCarregou", "FaixaMensalidade", "FaixaAvaliacaoMensal"];
 
 /**
  * As faixas do topo (src/app-aluno/avisos/<Aviso>.tsx — a da mensalidade, W6/C85). A casca é a dona delas: o Início (W12) as
@@ -141,6 +142,8 @@ export default function AppAlunoLayout() {
       <div aria-hidden className="pq-halo-app pointer-events-none fixed inset-0 -z-10" />
       {/* play-W6: a compra da Google Play que ficou no meio volta ao servidor (fora das travas: a trava da mensalidade espera por ela) */}
       <PlayEmSegundoPlano />
+      {/* Fase 4: popup diário de peso mensal após 30 dias até preencher (libera Avaliação Mensal IA) */}
+      <PopupPesoMensal />
       <Carregavel nome="banco local do app" esqueleto={<EsqueletoBancoLocal />}>
         <BancoLocal>
           <ComGates gates={gatesApp}>

@@ -133,6 +133,7 @@ obter vantagem econômica (art. 11, § 4º).
   específico e em destaque** (art. 11, I). Você pode retirar o consentimento quando quiser, pelo e-mail da seção 1. O que já foi
   feito antes continua válido (art. 8º, § 5º). Sem esse consentimento, o app não guarda os seus dados de saúde no plano sem
   profissional, e a pré-consulta não é enviada.
+- **Physiq IA (opcional):** quando você ativa a Physiq IA ou gera a Avaliação Mensal no app, enviamos ao modelo de inteligência artificial apenas um resumo numérico anonimizado (calorias, macros, treinos, cargas, peso e horas de sono), sem seu nome, e-mail, CPF ou telefone. O uso é opcional e exige sua confirmação antes do primeiro envio.
 
 ## 5. Base legal de cada uso (LGPD, arts. 7º e 11)
 

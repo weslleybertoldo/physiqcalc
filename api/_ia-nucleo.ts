@@ -1,0 +1,424 @@
+// Physiq Fase 4 (02/12/2026) — Núcleo puro + servidor da Physiq IA (Vercel Serverless Route /api/ia).
+// - NVIDIA NIM primeiro (nvidia/nemotron-3-ultra-550b-a55b, failover automático entre chaves NVIDIA_API_KEYS)
+// - Fallback opcional para Gemini Flash somente se todas as chaves NVIDIA falharem
+// - 100% Jeito 2: autentica JWT no Supabase Principal e chama RPCs como a própria pessoa
+// - 100% anonimizado: remove qualquer campo PII antes de enviar à IA (LGPD + Termos NVIDIA)
+
+export interface TrocaSugeridaIa {
+  antes: string;
+  depois: string;
+  kcal_antes: number;
+  kcal_depois: number;
+  economia_kcal: number;
+  dia_antes?: number;
+  dia_depois?: number;
+  resumo_impacto?: string;
+  /** ID opcional do catálogo local (alimentosBase) para aplicar troca em 1 toque no app */
+  alimento_adicionar_id?: string | null;
+  gramas_adicionar?: number | null;
+}
+
+export interface RespostaChatIa {
+  titulo: string;
+  resposta: string;
+  troca_sugerida?: TrocaSugeridaIa | null;
+  provedor: string;
+}
+
+export interface SnapshotAnonimizadoIa {
+  objetivo?: string;
+  peso_atual_kg?: number | null;
+  peso_anterior_kg?: number | null;
+  peso_meta_kg?: number | null;
+  meta_kcal?: number | null;
+  meta_proteina_g?: number | null;
+  media_kcal_14d?: number | null;
+  media_proteina_14d?: number | null;
+  media_gordura_14d?: number | null;
+  dias_verdes_dieta?: number;
+  dias_registrados_dieta?: number;
+  top_alimentos_caloricos?: Array<{ nome: string; kcal: number; gordura_g: number; refeicao?: string }>;
+  treinos_feitos_mes?: number;
+  treinos_meta_mes?: number;
+  faltas_por_dia_semana?: Record<string, number>;
+  evolucao_cargas?: Array<{ exercicio: string; carga_anterior_kg: number; carga_atual_kg: number; status: "subiu" | "estagnado" | "caiu" }>;
+  media_sono_min?: number | null;
+  noites_sono_registradas?: number;
+  origem_sono?: string | null;
+  media_passos?: number | null;
+  rotinas_adesao_pct?: number | null;
+  mapa_30_dias?: Array<{ dia: string; dieta: "verde" | "amarelo" | "vermelho" | "vazio"; treino: boolean; sono_ok: boolean }>;
+  mes_anterior?: { nota?: number | null; variacao_peso_kg?: number | null; media_sono_min?: number | null } | null;
+}
+
+const CAMPOS_PII_PROIBIDOS = new Set([
+  "nome", "name", "email", "e_mail", "cpf", "telefone", "phone", "whatsapp",
+  "endereco", "address", "user_id", "uid", "id", "token", "senha", "password",
+]);
+
+/** Remove recursivamente qualquer chave PII e strings com cara de e-mail/CPF antes de mandar à IA. */
+export function sanitizarSnapshot(valor: unknown, profundidade = 0): unknown {
+  if (profundidade > 5 || valor === null || valor === undefined) return null;
+  if (typeof valor === "number") return Number.isFinite(valor) ? valor : null;
+  if (typeof valor === "boolean") return valor;
+  if (typeof valor === "string") {
+    const limpo = valor.trim().slice(0, 140);
+    if (/@.+\./.test(limpo) || /\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/.test(limpo)) return "[ocultado]";
+    return limpo;
+  }
+  if (Array.isArray(valor)) {
+    return valor.slice(0, 35).map((item) => sanitizarSnapshot(item, profundidade + 1));
+  }
+  if (typeof valor === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(valor as Record<string, unknown>)) {
+      if (CAMPOS_PII_PROIBIDOS.has(k.toLowerCase())) continue;
+      out[k] = sanitizarSnapshot(v, profundidade + 1);
+    }
+    return out;
+  }
+  return null;
+}
+
+export function extrairJsonDaResposta(texto: string): Record<string, unknown> | null {
+  const limpo = texto.trim();
+  const bloco = limpo.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidato = bloco ? bloco[1].trim() : limpo;
+  const ini = candidato.indexOf("{");
+  const fim = candidato.lastIndexOf("}");
+  if (ini === -1 || fim <= ini) return null;
+  try {
+    const parsed = JSON.parse(candidato.slice(ini, fim + 1));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface ConfigServidorIa {
+  supabaseUrl: string;
+  supabaseAnonKey: string;
+  nvidiaKeys: string[];
+  nvidiaModel: string;
+  geminiKey?: string;
+}
+
+export function lerConfigServidorIa(env: Record<string, string | undefined> = process.env): ConfigServidorIa {
+  const supabaseUrl = (env.SUPABASE_PRINCIPAL_URL || env.VITE_PRINCIPAL_URL || env.VITE_PRINCIPAL_SUPABASE_URL || "https://hkxvtsbwctxkrqzkkdoz.supabase.co").replace(/\/$/, "");
+  const supabaseAnonKey = env.SUPABASE_PRINCIPAL_ANON_KEY || env.VITE_PRINCIPAL_ANON_KEY || env.VITE_PRINCIPAL_SUPABASE_ANON_KEY || "";
+  const rawKeys = env.NVIDIA_API_KEYS || env.NVIDIA_API_KEY || "";
+  const nvidiaKeys = rawKeys
+    .split(/[,\n]+/)
+    .map((k) => k.trim())
+    .filter((k) => k.length > 10);
+  const nvidiaModel = (env.NVIDIA_MODEL || "nvidia/nemotron-3-ultra-550b-a55b").trim();
+  const geminiKey = (env.GEMINI_API_KEY || "").trim() || undefined;
+  return { supabaseUrl, supabaseAnonKey, nvidiaKeys, nvidiaModel, geminiKey };
+}
+
+async function validarJwtSupabase(cfg: ConfigServidorIa, jwt: string): Promise<{ ok: true; uid: string } | { ok: false }> {
+  if (!jwt || jwt.length < 20 || !cfg.supabaseAnonKey) return { ok: false };
+  try {
+    const res = await fetch(`${cfg.supabaseUrl}/auth/v1/user`, {
+      headers: {
+        apikey: cfg.supabaseAnonKey,
+        Authorization: `Bearer ${jwt}`,
+      },
+    });
+    if (!res.ok) return { ok: false };
+    const u = (await res.json()) as { id?: string };
+    if (!u?.id) return { ok: false };
+    return { ok: true, uid: u.id };
+  } catch {
+    return { ok: false };
+  }
+}
+
+async function chamarRpcSupabase(
+  cfg: ConfigServidorIa,
+  jwt: string,
+  schema: "public" | "staging",
+  rpc: string,
+  params: Record<string, unknown> = {},
+): Promise<{ status: number; data: Record<string, unknown> }> {
+  const res = await fetch(`${cfg.supabaseUrl}/rest/v1/rpc/${rpc}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      apikey: cfg.supabaseAnonKey,
+      Authorization: `Bearer ${jwt}`,
+      "Content-Profile": schema,
+      "Accept-Profile": schema,
+    },
+    body: JSON.stringify(params),
+  });
+  const txt = await res.text();
+  let data: Record<string, unknown> = {};
+  try {
+    data = JSON.parse(txt) as Record<string, unknown>;
+  } catch {
+    data = { ok: false, erro: "erro_interno" };
+  }
+  return { status: res.status, data };
+}
+
+async function chamarNvidiaPrimeiro(
+  cfg: ConfigServidorIa,
+  systemPrompt: string,
+  userPrompt: string,
+  maxTokens = 700,
+): Promise<{ ok: true; texto: string; provedor: string } | { ok: false; erro: string }> {
+  // 1. NVIDIA NIM primeiro (rodízio/failover pelas chaves configuradas)
+  for (let i = 0; i < cfg.nvidiaKeys.length; i++) {
+    const key = cfg.nvidiaKeys[i];
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 22_000);
+      const res = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
+        method: "POST",
+        signal: ctrl.signal,
+        headers: {
+          Authorization: `Bearer ${key}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: cfg.nvidiaModel,
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: userPrompt },
+          ],
+          temperature: 0.35,
+          max_tokens: maxTokens,
+          chat_template_kwargs: { enable_thinking: false },
+        }),
+      });
+      clearTimeout(timer);
+      if (!res.ok) continue;
+      const body = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+      const content = (body.choices?.[0]?.message?.content || "").trim();
+      if (content) {
+        return { ok: true, texto: content, provedor: `nvidia_${i + 1}` };
+      }
+    } catch {
+      // tenta a próxima chave NVIDIA
+    }
+  }
+
+  // 2. Fallback secundário opcional (Gemini Flash) somente se todas as chaves NVIDIA falharem
+  if (cfg.geminiKey) {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 20_000);
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(cfg.geminiKey)}`,
+        {
+          method: "POST",
+          signal: ctrl.signal,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+            generationConfig: { temperature: 0.35, maxOutputTokens: maxTokens },
+          }),
+        },
+      );
+      clearTimeout(timer);
+      if (res.ok) {
+        const body = (await res.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const content = (body.candidates?.[0]?.content?.parts?.[0]?.text || "").trim();
+        if (content) return { ok: true, texto: content, provedor: "gemini_fallback" };
+      }
+    } catch {
+      // fallback também falhou
+    }
+  }
+
+  return { ok: false, erro: "ia_indisponivel" };
+}
+
+const PROMPT_CHAT_SYSTEM = `Você é a Physiq IA, assistente pessoal de nutrição, treino e recuperação do aplicativo Physiq.
+Regras obrigatórias:
+- Fale sempre em português do Brasil, direto, prático e acolhedor, sem jargão difícil.
+- Use SOMENTE os números reais do snapshot anonimizado do aluno. Nunca invente medidas que não estejam lá.
+- Não substitua médico nem prescreva medicamentos ou dietas restritivas perigosas.
+- Sempre responda em JSON VÁLIDO (sem texto fora do JSON) no formato:
+{
+  "titulo": "Título curto da análise (ex: Análise do seu histórico · 14 dias)",
+  "resposta": "Explicação clara de 2 a 4 frases citando números reais do aluno.",
+  "troca_sugerida": null ou {
+    "antes": "Alimento atual alto em kcal/gordura (ex: Queijo prato 60g + pasta amendoim 40g)",
+    "depois": "Substituição mais leve mantendo proteína (ex: Queijo minas 60g + iogurte natural)",
+    "kcal_antes": 468,
+    "kcal_depois": 218,
+    "economia_kcal": 250,
+    "dia_antes": 2380,
+    "dia_depois": 2130,
+    "resumo_impacto": "Frase curta sobre o ganho prático da troca."
+  }
+}
+Só preencha troca_sugerida quando a pergunta envolver alimentação e houver uma troca concreta útil.`;
+
+const PROMPT_AVALIACAO_SYSTEM = `Você é a Physiq IA gerando a Avaliação Mensal completa do aluno no app Physiq.
+Regras obrigatórias:
+- Fale em português do Brasil, claro, honesto e motivador, usando os números reais do snapshot anonimizado.
+- Cite explicitamente alimentação (calorias/macros/dias verdes), treino (sessões/faltas/cargas) e sono (média de horas e impacto na recuperação).
+- Responda SOMENTE em JSON VÁLIDO no formato:
+{
+  "nota": 7.5,
+  "status_ritmo": "NO RITMO" | "RITMO TRAVADO" | "EVOLUÇÃO FORTE",
+  "diagnostico_titulo": "O que travou (ou impulsionou) seu resultado neste mês",
+  "pontos_diagnostico": [
+    { "area": "Alimentação", "texto": "..." },
+    { "area": "Treino", "texto": "..." },
+    { "area": "Sono", "texto": "..." }
+  ],
+  "acertos_do_mes": ["Acerto concreto 1", "Acerto concreto 2", "Acerto concreto 3"],
+  "plano_melhoria": [
+    { "titulo": "Ajuste 1 curto", "detalhe": "Ação prática e direta para o próximo mês" },
+    { "titulo": "Ajuste 2 curto", "detalhe": "..." },
+    { "titulo": "Ajuste 3 curto", "detalhe": "..." }
+  ],
+  "projecao_texto": "Frase curta projetando o prazo com base no ritmo atual vs ajustado."
+}`;
+
+export async function processarPedidoIa(input: {
+  jwt: string;
+  schema: "public" | "staging";
+  corpo: Record<string, unknown>;
+  cfg?: ConfigServidorIa;
+}): Promise<{ status: number; body: Record<string, unknown> }> {
+  const cfg = input.cfg ?? lerConfigServidorIa();
+  const auth = await validarJwtSupabase(cfg, input.jwt);
+  if (!auth.ok) return { status: 401, body: { ok: false, erro: "sem_login" } };
+
+  const acao = typeof input.corpo.acao === "string" ? input.corpo.acao : "";
+  if (!["estado", "peso_salvar", "peso_adiar", "opt_in", "chat", "avaliacao_mensal"].includes(acao)) {
+    return { status: 400, body: { ok: false, erro: "acao_invalida" } };
+  }
+
+  if (acao === "estado") {
+    const r = await chamarRpcSupabase(cfg, input.jwt, input.schema, "minha_ia_estado");
+    return { status: r.data.ok === true ? 200 : 400, body: r.data };
+  }
+
+  if (acao === "peso_salvar") {
+    const peso = Number(input.corpo.peso_kg);
+    if (!Number.isFinite(peso) || peso < 25 || peso > 350) {
+      return { status: 400, body: { ok: false, erro: "dados_invalidos" } };
+    }
+    const r = await chamarRpcSupabase(cfg, input.jwt, input.schema, "ia_registrar_peso_mensal", { p_peso_kg: peso });
+    return { status: r.data.ok === true ? 200 : 400, body: r.data };
+  }
+
+  if (acao === "peso_adiar") {
+    const r = await chamarRpcSupabase(cfg, input.jwt, input.schema, "ia_adiar_peso_hoje");
+    return { status: r.data.ok === true ? 200 : 400, body: r.data };
+  }
+
+  if (acao === "opt_in") {
+    const r = await chamarRpcSupabase(cfg, input.jwt, input.schema, "ia_aceitar_opt_in");
+    return { status: r.data.ok === true ? 200 : 400, body: r.data };
+  }
+
+  if (acao === "chat") {
+    const pergunta = typeof input.corpo.pergunta === "string" ? input.corpo.pergunta.trim() : "";
+    if (pergunta.length < 2 || pergunta.length > 600) {
+      return { status: 400, body: { ok: false, erro: "dados_invalidos" } };
+    }
+    const cota = await chamarRpcSupabase(cfg, input.jwt, input.schema, "ia_consumir_cota", { p_limite: 20 });
+    if (cota.data.ok !== true) {
+      const code = cota.data.erro === "muitas_acoes" ? 429 : 400;
+      return { status: code, body: cota.data };
+    }
+
+    const snap = (sanitizarSnapshot(input.corpo.snapshot ?? {}) ?? {}) as Record<string, unknown>;
+    const snapCompacto = { ...snap };
+    delete snapCompacto.mapa_30_dias;
+    const historico = Array.isArray(input.corpo.historico)
+      ? input.corpo.historico.slice(-4).map((m) => sanitizarSnapshot(m))
+      : [];
+
+    const userPrompt = `Dados reais anonimizados do aluno:\n${JSON.stringify(snapCompacto)}\n\nHistórico recente:\n${JSON.stringify(historico)}\n\nPergunta do aluno: ${pergunta}`;
+    const llm = await chamarNvidiaPrimeiro(cfg, PROMPT_CHAT_SYSTEM, userPrompt, 750);
+    if (!llm.ok) {
+      return { status: 503, body: { ok: false, erro: "ia_indisponivel" } };
+    }
+
+    const parsed = extrairJsonDaResposta(llm.texto);
+    const resposta: RespostaChatIa = {
+      titulo: typeof parsed?.titulo === "string" && parsed.titulo.trim() ? parsed.titulo.trim() : "Análise Physiq IA",
+      resposta: typeof parsed?.resposta === "string" && parsed.resposta.trim() ? parsed.resposta.trim() : llm.texto.slice(0, 1200),
+      troca_sugerida:
+        parsed?.troca_sugerida && typeof parsed.troca_sugerida === "object"
+          ? (parsed.troca_sugerida as TrocaSugeridaIa)
+          : null,
+      provedor: llm.provedor,
+    };
+
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        ...resposta,
+        uso_hoje: cota.data.uso_hoje,
+        limite_diario: cota.data.limite_diario,
+      },
+    };
+  }
+
+  // acao === "avaliacao_mensal" — trava dupla reforçada aqui E no banco (ia_salvar_avaliacao)
+  const estado = await chamarRpcSupabase(cfg, input.jwt, input.schema, "minha_ia_estado");
+  if (estado.data.ok !== true) return { status: 400, body: estado.data };
+  if (estado.data.ciclo_completo !== true) {
+    return { status: 409, body: { ok: false, erro: "ciclo_incompleto" } };
+  }
+  if (estado.data.peso_preenchido !== true) {
+    return { status: 409, body: { ok: false, erro: "peso_pendente" } };
+  }
+
+  const snap = (sanitizarSnapshot(input.corpo.snapshot ?? {}) ?? {}) as SnapshotAnonimizadoIa;
+  const snapPrompt = { ...snap };
+  delete snapPrompt.mapa_30_dias;
+  const userPrompt = `Gere a Avaliação Mensal do aluno com base nestes dados anonimizados dos últimos 30 dias:\n${JSON.stringify(snapPrompt)}`;
+  const llm = await chamarNvidiaPrimeiro(cfg, PROMPT_AVALIACAO_SYSTEM, userPrompt, 1100);
+  if (!llm.ok) {
+    return { status: 503, body: { ok: false, erro: "ia_indisponivel" } };
+  }
+
+  const parsed = extrairJsonDaResposta(llm.texto) ?? {};
+  const notaBruta = Number(parsed.nota);
+  const nota = Number.isFinite(notaBruta) ? Math.max(0, Math.min(10, Math.round(notaBruta * 10) / 10)) : 7.0;
+
+  const resumoCompleto = {
+    nota,
+    status_ritmo: typeof parsed.status_ritmo === "string" ? parsed.status_ritmo : nota >= 8 ? "EVOLUÇÃO FORTE" : nota >= 6.5 ? "NO RITMO" : "RITMO TRAVADO",
+    diagnostico_titulo: typeof parsed.diagnostico_titulo === "string" ? parsed.diagnostico_titulo : "Resumo do seu mês",
+    pontos_diagnostico: Array.isArray(parsed.pontos_diagnostico) ? parsed.pontos_diagnostico.slice(0, 5) : [],
+    acertos_do_mes: Array.isArray(parsed.acertos_do_mes) ? parsed.acertos_do_mes.slice(0, 5) : [],
+    plano_melhoria: Array.isArray(parsed.plano_melhoria) ? parsed.plano_melhoria.slice(0, 4) : [],
+    projecao_texto: typeof parsed.projecao_texto === "string" ? parsed.projecao_texto : "",
+    provedor: llm.provedor,
+    snapshot: snap,
+    gerado_em: new Date().toISOString(),
+  };
+
+  const salvo = await chamarRpcSupabase(cfg, input.jwt, input.schema, "ia_salvar_avaliacao", {
+    p_nota: nota,
+    p_resumo: resumoCompleto,
+  });
+  if (salvo.data.ok !== true) {
+    return { status: salvo.data.erro === "ciclo_incompleto" || salvo.data.erro === "peso_pendente" ? 409 : 400, body: salvo.data };
+  }
+
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      id: salvo.data.id,
+      avaliacao: resumoCompleto,
+      estado: salvo.data.estado,
+    },
+  };
+}

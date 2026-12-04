@@ -11,6 +11,7 @@ import { ehProfissional, matriculaDoApp } from "@/nucleo/situacao";
 import { CLASSE_PAGINA_APP, TituloApp } from "@/app-aluno/perfil/pecas/TopoItem";
 import { lembrarArea } from "@/ui/casca/area";
 import { BotaoIcone } from "@/ui/premium/Botao";
+import { BotaoFalarComIa } from "@/ia/ui/BotaoFalarComIa";
 import { EstadoCarregando } from "@/ui/premium/Estados";
 import { useConfirmar } from "@/ui/premium/useConfirmar";
 import { useSaidaAnimada } from "@/ui/premium/useSaidaAnimada";
@@ -248,6 +249,7 @@ function TreinoAberto({ userId }: { userId: string }) {
         <div className="flex items-center gap-2">
           {pilula}
           {profissional && <BotaoIcone icone={LayoutDashboard} rotulo="Painel" onClick={abrirPainel} data-treino-painel />}
+          <BotaoFalarComIa origem="treino" />
           <BotaoIcone
             icone={Plus}
             rotulo="Adicionar treino neste dia"
