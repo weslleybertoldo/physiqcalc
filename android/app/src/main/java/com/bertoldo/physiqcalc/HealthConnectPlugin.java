@@ -33,9 +33,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 import kotlin.coroutines.Continuation;
 import kotlin.coroutines.CoroutineContext;
 import kotlin.coroutines.EmptyCoroutineContext;
+import kotlin.coroutines.intrinsics.IntrinsicsKt;
 import kotlin.jvm.JvmClassMappingKt;
 
 /**
@@ -131,6 +133,51 @@ public class HealthConnectPlugin extends Plugin {
         call.resolve(r);
     }
 
+    @FunctionalInterface
+    interface ChamadaSuspend<T> {
+        Object executar(Continuation<T> cont) throws Throwable;
+    }
+
+    @FunctionalInterface
+    interface EntregaResultado {
+        void aceitar(Object resultado);
+    }
+
+    /**
+     * Chama uma função Kotlin suspend a partir de Java tratando OS DOIS retornos válidos da ABI Kotlin:
+     * - retorno síncrono imediato (!= COROUTINE_SUSPENDED) — usado no Android 14+ (HealthConnectClientUpsideDownImpl.getGrantedPermissions);
+     * - retorno assíncrono (== COROUTINE_SUSPENDED), quando o resultado chega via Continuation.resumeWith.
+     * Sem checar o valor de retorno síncrono, resumeWith nunca é chamado no Android 14+ e a Promise no JS trava para sempre.
+     */
+    static <T> void executarSuspend(ChamadaSuspend<T> chamada, EntregaResultado aoTerminar) {
+        AtomicBoolean entregue = new AtomicBoolean(false);
+        EntregaResultado finalizar = resultado -> {
+            if (entregue.compareAndSet(false, true)) {
+                aoTerminar.aceitar(resultado);
+            }
+        };
+        Continuation<T> cont = new Continuation<T>() {
+            @NonNull
+            @Override
+            public CoroutineContext getContext() {
+                return EmptyCoroutineContext.INSTANCE;
+            }
+
+            @Override
+            public void resumeWith(@NonNull Object o) {
+                finalizar.aceitar(o);
+            }
+        };
+        try {
+            Object ret = chamada.executar(cont);
+            if (ret != IntrinsicsKt.getCOROUTINE_SUSPENDED()) {
+                finalizar.aceitar(ret);
+            }
+        } catch (Throwable t) {
+            finalizar.aceitar(t);
+        }
+    }
+
     @PluginMethod
     public void temPermissao(PluginCall call) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
@@ -139,15 +186,9 @@ public class HealthConnectPlugin extends Plugin {
         }
         try {
             HealthConnectClient client = HealthConnectClient.getOrCreate(getContext());
-            client.getPermissionController().getGrantedPermissions(new Continuation<Set<String>>() {
-                @NonNull
-                @Override
-                public CoroutineContext getContext() {
-                    return EmptyCoroutineContext.INSTANCE;
-                }
-
-                @Override
-                public void resumeWith(@NonNull Object o) {
+            executarSuspend(
+                cont -> client.getPermissionController().getGrantedPermissions(cont),
+                o -> {
                     try {
                         @SuppressWarnings("unchecked")
                         Set<String> granted = (o instanceof Set<?>) ? (Set<String>) o : Collections.emptySet();
@@ -158,7 +199,7 @@ public class HealthConnectPlugin extends Plugin {
                         resolverPerm(call, false, false);
                     }
                 }
-            });
+            );
         } catch (Throwable t) {
             resolverPerm(call, false, false);
         }
@@ -275,32 +316,22 @@ public class HealthConnectPlugin extends Plugin {
         ReadRecordsRequest<T> req
     ) {
         CompletableFuture<List<T>> fut = new CompletableFuture<>();
-        try {
-            client.readRecords(req, new Continuation<ReadRecordsResponse<T>>() {
-                @NonNull
-                @Override
-                public CoroutineContext getContext() {
-                    return EmptyCoroutineContext.INSTANCE;
-                }
-
-                @Override
-                public void resumeWith(@NonNull Object o) {
-                    try {
-                        if (o instanceof ReadRecordsResponse<?>) {
-                            @SuppressWarnings("unchecked")
-                            ReadRecordsResponse<T> resp = (ReadRecordsResponse<T>) o;
-                            fut.complete(resp.getRecords());
-                        } else {
-                            fut.complete(Collections.emptyList());
-                        }
-                    } catch (Throwable t) {
+        executarSuspend(
+            cont -> client.readRecords(req, cont),
+            o -> {
+                try {
+                    if (o instanceof ReadRecordsResponse<?>) {
+                        @SuppressWarnings("unchecked")
+                        ReadRecordsResponse<T> resp = (ReadRecordsResponse<T>) o;
+                        fut.complete(resp.getRecords());
+                    } else {
                         fut.complete(Collections.emptyList());
                     }
+                } catch (Throwable t) {
+                    fut.complete(Collections.emptyList());
                 }
-            });
-        } catch (Throwable t) {
-            fut.complete(Collections.emptyList());
-        }
+            }
+        );
         return fut;
     }
 
@@ -348,7 +379,7 @@ public class HealthConnectPlugin extends Plugin {
         return out;
     }
 
-    private static String nomeAmigavel(String pacote) {
+    static String nomeAmigavel(String pacote) {
         if (pacote == null || pacote.isEmpty()) return "Health Connect";
         String p = pacote.toLowerCase();
         if (p.contains("shealth") || p.contains("samsung")) return "Samsung Health";

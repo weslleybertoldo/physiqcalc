@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { CardSonoRapido } from "./CardSonoRapido";
 import Sono from "@/app-aluno/perfil/Sono";
+import type { EstadoHealthConnect } from "@/sono/tipos";
 
 vi.mock("@/nucleo/sessao", () => ({
   useSessao: () => ({
@@ -35,10 +36,46 @@ vi.mock("@/aluno-dia/api", () => ({
   excluirSono: vi.fn(async () => ({ ok: true })),
 }));
 
+const {
+  ehAndroidNativoMock,
+  consultarEstadoHCMock,
+  conectarHCMock,
+  lerSonoHCMock,
+} = vi.hoisted(() => ({
+  ehAndroidNativoMock: vi.fn(() => false),
+  consultarEstadoHCMock: vi.fn<() => Promise<EstadoHealthConnect>>(async () => ({
+    suportado: false,
+    disponivel: false,
+    precisaInstalar: false,
+    conectado: false,
+    motivo: "somente_android",
+  })),
+  conectarHCMock: vi.fn(async () => ({ conectado: true })),
+  lerSonoHCMock: vi.fn(async () => []),
+}));
+
+vi.mock("@/sono/healthConnect", () => ({
+  ehAndroidNativo: () => ehAndroidNativoMock(),
+  consultarEstadoHealthConnect: () => consultarEstadoHCMock(),
+  conectarHealthConnect: () => conectarHCMock(),
+  lerSonoDoHealthConnect: () => lerSonoHCMock(),
+  abrirConfiguracoesHealthConnect: vi.fn(async () => {}),
+}));
+
 describe("Sono UI — registro 1-toque e página /perfil/sono", () => {
   beforeEach(() => {
     window.localStorage.clear();
     salvarSonoMock.mockClear();
+    ehAndroidNativoMock.mockReturnValue(false);
+    consultarEstadoHCMock.mockResolvedValue({
+      suportado: false,
+      disponivel: false,
+      precisaInstalar: false,
+      conectado: false,
+      motivo: "somente_android",
+    });
+    conectarHCMock.mockClear();
+    lerSonoHCMock.mockClear();
   });
 
   it("CardSonoRapido registra 7h30 em 1 toque e mostra Recuperação ótima", async () => {
@@ -81,6 +118,41 @@ describe("Sono UI — registro 1-toque e página /perfil/sono", () => {
         }),
       );
       expect(screen.getByRole("status")).toHaveTextContent("7h45");
+    });
+  });
+
+  it("no app Android nativo exibe o botão Conectar Google Health Connect imediatamente e permite conectar", async () => {
+    ehAndroidNativoMock.mockReturnValue(true);
+    consultarEstadoHCMock
+      .mockResolvedValueOnce({
+        suportado: true,
+        disponivel: true,
+        precisaInstalar: false,
+        conectado: false,
+      })
+      .mockResolvedValueOnce({
+        suportado: true,
+        disponivel: true,
+        precisaInstalar: false,
+        conectado: true,
+      });
+
+    render(
+      <MemoryRouter>
+        <Sono />
+      </MemoryRouter>,
+    );
+
+    const btnConectar = await screen.findByRole("button", { name: "Conectar Google Health Connect" });
+    expect(btnConectar).toBeInTheDocument();
+    expect(screen.queryByText(/Aqui no navegador/i)).not.toBeInTheDocument();
+
+    fireEvent.click(btnConectar);
+
+    await waitFor(() => {
+      expect(conectarHCMock).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("button", { name: /Sincronizar agora/i })).toBeInTheDocument();
+      expect(screen.getByText("Conectado")).toBeInTheDocument();
     });
   });
 });

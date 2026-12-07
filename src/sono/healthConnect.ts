@@ -22,11 +22,40 @@ interface HealthConnectPluginInterface {
 
 const HealthConnectNativo = registerPlugin<HealthConnectPluginInterface>("HealthConnect");
 
+const TIMEOUT_NATIVO_MS = 8000;
+
+function comTimeout<T>(promessa: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise<T>((resolve) => {
+    let finalizado = false;
+    const timer = setTimeout(() => {
+      if (!finalizado) {
+        finalizado = true;
+        resolve(fallback);
+      }
+    }, ms);
+    promessa
+      .then((valor) => {
+        if (!finalizado) {
+          finalizado = true;
+          clearTimeout(timer);
+          resolve(valor);
+        }
+      })
+      .catch(() => {
+        if (!finalizado) {
+          finalizado = true;
+          clearTimeout(timer);
+          resolve(fallback);
+        }
+      });
+  });
+}
+
 export function ehAndroidNativo(): boolean {
   return Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
 }
 
-export async function consultarEstadoHealthConnect(): Promise<EstadoHealthConnect> {
+export async function consultarEstadoHealthConnect(timeoutMs = TIMEOUT_NATIVO_MS): Promise<EstadoHealthConnect> {
   if (!ehAndroidNativo()) {
     return {
       suportado: false,
@@ -37,7 +66,11 @@ export async function consultarEstadoHealthConnect(): Promise<EstadoHealthConnec
     };
   }
   try {
-    const d = await HealthConnectNativo.disponivel();
+    const d = await comTimeout(HealthConnectNativo.disponivel(), timeoutMs, {
+      disponivel: false,
+      precisaInstalar: false,
+      motivo: "timeout",
+    });
     if (!d.disponivel) {
       return {
         suportado: true,
@@ -47,7 +80,11 @@ export async function consultarEstadoHealthConnect(): Promise<EstadoHealthConnec
         motivo: d.motivo ?? "indisponivel",
       };
     }
-    const perm = await HealthConnectNativo.temPermissao();
+    const perm = await comTimeout(HealthConnectNativo.temPermissao(), timeoutMs, {
+      concedida: false,
+      sono: false,
+      passos: false,
+    });
     return {
       suportado: true,
       disponivel: true,

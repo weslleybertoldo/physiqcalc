@@ -4,6 +4,7 @@ import {
   abrirConfiguracoesHealthConnect,
   conectarHealthConnect,
   consultarEstadoHealthConnect,
+  ehAndroidNativo,
   lerSonoDoHealthConnect,
 } from "./healthConnect";
 import {
@@ -25,12 +26,14 @@ function notificarAtualizacao(): void {
   }
 }
 
-const HC_INICIAL: EstadoHealthConnect = {
-  suportado: false,
-  disponivel: false,
-  precisaInstalar: false,
-  conectado: false,
-};
+function estadoInicialHC(): EstadoHealthConnect {
+  return {
+    suportado: ehAndroidNativo(),
+    disponivel: false,
+    precisaInstalar: false,
+    conectado: false,
+  };
+}
 
 export function useSono(diasHistorico = 30) {
   const { usuario } = useSessao();
@@ -41,8 +44,9 @@ export function useSono(diasHistorico = 30) {
   const [carregando, setCarregando] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [sincronizandoHC, setSincronizandoHC] = useState(false);
-  const [healthConnect, setHealthConnect] = useState<EstadoHealthConnect>(HC_INICIAL);
+  const [healthConnect, setHealthConnect] = useState<EstadoHealthConnect>(() => estadoInicialHC());
   const [aviso, setAviso] = useState<string | null>(null);
+  const [avisoHC, setAvisoHC] = useState<string | null>(null);
 
   // Recarrega cache local se o usuário mudar ou outra tela salvar sono
   useEffect(() => {
@@ -52,16 +56,19 @@ export function useSono(diasHistorico = 30) {
     return () => window.removeEventListener(EVENTO_SONO, aoAtualizar);
   }, [uid]);
 
-  // Carrega da nuvem e, se Health Connect conectado no Android, sincroniza automaticamente (throttle 15 min)
+  // Carrega da nuvem e consulta Health Connect em paralelo (sem travar o botão nativo esperando rede)
   useEffect(() => {
     let ativo = true;
-    const iniciar = async () => {
-      if (uid) {
-        setCarregando(true);
-        const daNuvem = await carregarSonoNuvem(uid, diasHistorico);
-        if (ativo && daNuvem) setRegistros(daNuvem);
-        if (ativo) setCarregando(false);
-      }
+
+    const carregarNuvem = async () => {
+      if (!uid) return;
+      setCarregando(true);
+      const daNuvem = await carregarSonoNuvem(uid, diasHistorico);
+      if (ativo && daNuvem) setRegistros(daNuvem);
+      if (ativo) setCarregando(false);
+    };
+
+    const carregarHealthConnect = async () => {
       const estadoHC = await consultarEstadoHealthConnect();
       if (!ativo) return;
       setHealthConnect(estadoHC);
@@ -78,7 +85,9 @@ export function useSono(diasHistorico = 30) {
         if (ativo) setSincronizandoHC(false);
       }
     };
-    void iniciar();
+
+    void carregarNuvem();
+    void carregarHealthConnect();
     return () => {
       ativo = false;
     };
@@ -124,30 +133,30 @@ export function useSono(diasHistorico = 30) {
 
   const sincronizarRelogioAgora = useCallback(async () => {
     setSincronizandoHC(true);
-    setAviso(null);
+    setAvisoHC(null);
     const itens = await lerSonoDoHealthConnect(14);
     if (itens.length === 0) {
       setSincronizandoHC(false);
-      setAviso("Nenhum registro novo de sono encontrado no Health Connect nos últimos 14 dias.");
+      setAvisoHC("Nenhum registro novo de sono encontrado no Health Connect nos últimos 14 dias.");
       return 0;
     }
     const res = await gravarLoteHealthConnect(uid, itens);
     setRegistros(res.registros);
     notificarAtualizacao();
     setSincronizandoHC(false);
-    setAviso(`${itens.length} noite(s) sincronizada(s) do Health Connect.`);
+    setAvisoHC(`${itens.length} noite(s) sincronizada(s) do Health Connect.`);
     return itens.length;
   }, [uid]);
 
   const conectarRelogio = useCallback(async () => {
-    setAviso(null);
+    setAvisoHC(null);
     const r = await conectarHealthConnect();
     const novoEstado = await consultarEstadoHealthConnect();
     setHealthConnect(novoEstado);
     if (r.conectado) {
       await sincronizarRelogioAgora();
     } else if (r.erro) {
-      setAviso(r.erro);
+      setAvisoHC(r.erro);
     }
     return r.conectado;
   }, [sincronizarRelogioAgora]);
@@ -175,6 +184,7 @@ export function useSono(diasHistorico = 30) {
     sincronizandoHC,
     healthConnect,
     aviso,
+    avisoHC,
     salvarRegistro,
     excluirRegistro,
     conectarRelogio,

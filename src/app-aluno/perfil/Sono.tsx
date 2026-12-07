@@ -46,6 +46,7 @@ export default function Sono() {
     sincronizandoHC,
     healthConnect,
     aviso,
+    avisoHC,
     salvarRegistro,
     excluirRegistro,
     conectarRelogio,
@@ -324,6 +325,17 @@ export default function Sono() {
             <span>
               A leitura automática do relógio funciona no <strong>app Physiq para Android</strong>. Aqui no navegador você pode registrar em 1 toque e tudo sincroniza com o celular.
             </span>
+          </div>
+        )}
+
+        {avisoHC && (
+          <div
+            className="flex items-center gap-2 rounded-[12px] bg-superficie px-3 py-2 text-[12px] font-medium text-texto"
+            role="status"
+            data-hc-status
+          >
+            <CheckCircle2 className="h-4 w-4 flex-none text-verde-2" aria-hidden />
+            <span>{avisoHC}</span>
           </div>
         )}
       </Cartao>
