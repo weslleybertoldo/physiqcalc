@@ -8,6 +8,10 @@ import { dataBR, mensagemErroFinanceiro } from "@/financeiro/regras";
 import { ehLoja } from "@/lib/distribuicao";
 import { useSessao } from "@/nucleo/sessao";
 import { buscarMeuPlano, ErroApp, mudarObjetivo, trocarPlano } from "@/app-aluno/sozinho/api";
+import { calcularMetaCientifica } from "@/dieta-interativa/metaCientifica";
+import { salvarDietaInterativaNuvem } from "@/dieta-interativa/nuvem";
+import { hojeLocalISO, lerEstadoDieta, salvarEstadoDieta } from "@/dieta-interativa/persistencia";
+import { avaliarDivergenciaDieta } from "@/dieta-interativa/semaforo";
 import { BotaoAssinarPlay, CartaoAssinaturaPlay, FolhaOfertaPlay } from "@/app-aluno/sozinho/pecas/AssinaturaPlay";
 import { SeletorObjetivo, SeletorPlano } from "@/app-aluno/sozinho/pecas/Seletores";
 import { ehCodigoPlay, modoDaTroca, playRenovando, playViva, porMes, type CodigoPlay, type ModoTroca } from "@/app-aluno/sozinho/playRegras";
@@ -43,7 +47,7 @@ export default function MeuPlano() {
   const navigate = useNavigate();
   const online = useOnline();
   const qc = useQueryClient();
-  const { recarregarSituacao } = useSessao();
+  const { recarregarSituacao, usuario } = useSessao();
   const consulta = useQuery({ queryKey: ["plano-app"], queryFn: buscarMeuPlano, staleTime: 15_000, retry: 1, networkMode: "online" });
   const play = usePlayDaLoja();
   const [params, setParams] = useSearchParams();
@@ -100,7 +104,32 @@ export default function MeuPlano() {
   const escolherObjetivo = async (o: Objetivo) => {
     try {
       await mudarObjetivo(o);
-      toast.success("Objetivo atualizado.");
+      let dietaDivergente = false;
+      const uid = usuario?.id;
+      if (uid) {
+        const atual = lerEstadoDieta(uid);
+        if (atual.perfil) {
+          const pAtual = atual.perfil.peso_atual_kg;
+          let pAlvo = atual.perfil.peso_alvo_kg;
+          if (o === "ganhar_massa" && pAlvo <= pAtual) pAlvo = Number(Math.min(250, pAtual + 5).toFixed(1));
+          else if (o === "emagrecer" && pAlvo >= pAtual) pAlvo = Number(Math.max(35, pAtual - 5).toFixed(1));
+          else if (o === "manter") pAlvo = pAtual;
+          const agora = new Date().toISOString();
+          const novoPerfil = { ...atual.perfil, objetivo: o, peso_alvo_kg: pAlvo, atualizado_em: agora };
+          const proximo = salvarEstadoDieta(uid, { ...atual, perfil: novoPerfil, atualizado_em: agora });
+          void salvarDietaInterativaNuvem(proximo).catch(() => {});
+          const hoje = hojeLocalISO();
+          const refBase = proximo.dias[hoje]?.some((r) => r.itens.length > 0)
+            ? proximo.dias[hoje]
+            : (proximo.cardapio_padrao ?? []);
+          dietaDivergente = avaliarDivergenciaDieta(refBase, novoPerfil, calcularMetaCientifica(novoPerfil)) !== null;
+        }
+      }
+      if (dietaDivergente) {
+        toast.warning("Objetivo atualizado! Sua dieta atual ficou fora da nova meta — atualize na aba Dieta.");
+      } else {
+        toast.success("Objetivo atualizado.");
+      }
       await recarregar();
     } catch (e) {
       toast.error(mensagemApp(e instanceof ErroApp ? e.codigo : null));

@@ -84,7 +84,7 @@ export default function TreinarSemProfissional() {
       setPronto(r.teste_ate);
       await recarregarSituacao();
       lembrarArea("aluno");
-      setTimeout(() => navigate("/perfil/treinos-prontos?inicio=1", { replace: true }), 1200);
+      setTimeout(() => navigate("/", { replace: true }), 1200);
     } catch (e2) {
       setErro(mensagemApp(e2 instanceof ErroApp ? e2.codigo : null));
     } finally {
@@ -112,7 +112,7 @@ export default function TreinarSemProfissional() {
       {pronto !== null ? (
         <MensagemForm tom="ok" data-app-pronto>
           <CheckCircle2 aria-hidden className="mr-1.5 inline h-4 w-4 align-[-3px]" />
-          Pronto! Grátis até {dataBR(pronto) || dataBR(ultimoDiaGratis(dias))}. Abrindo os treinos prontos…
+          Pronto! Grátis até {dataBR(pronto) || dataBR(ultimoDiaGratis(dias))}. Abrindo a configuração inicial…
         </MensagemForm>
       ) : !aberto ? (
         <button type="button" onClick={() => setAberto(true)} className="pq-botao pq-botao-g h-12 w-full rounded-2xl" data-sozinho-abrir>

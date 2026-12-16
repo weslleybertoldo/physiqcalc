@@ -19,6 +19,27 @@ export interface PerfilNutri {
   /** Data ISO YYYY-MM-DD do início do ciclo mensal de peso (usado na Fase 4 para popup mensal). */
   ciclo_peso_em: string;
   atualizado_em: string;
+  /** Marcadores sincronizados em nuvem dos módulos concluídos no tutorial inicial (permitem upgrade de plano sem repetir etapas). */
+  tutorial_treino_ok?: boolean;
+  tutorial_dieta_ok?: boolean;
+}
+
+export interface ProjecaoPeso {
+  direcao: "ganho" | "perda";
+  kg_por_mes: number;
+  mes_estimado: string;
+  semanas_estimadas: number;
+  frase: string;
+}
+
+export interface DivergenciaDieta {
+  direcao: "acima" | "abaixo";
+  kcal_dieta: number;
+  kcal_meta: number;
+  diferenca_kcal: number;
+  tag: string;
+  titulo: string;
+  mensagem: string;
 }
 
 export interface MetaCientifica {

@@ -1,11 +1,11 @@
 // Physiq — Fase 1: Passo 1 da Dieta Interativa — perfil pessoal + objetivo + cálculo científico em tempo real.
 import { useMemo, useState } from "react";
-import { ArrowRight, Calculator, Droplets, Flame, Target } from "lucide-react";
+import { AlertTriangle, ArrowRight, Calculator, CalendarClock, Droplets, Flame, Target } from "lucide-react";
 import { Botao } from "@/ui/premium/Botao";
 import { Cartao } from "@/ui/premium/Cartao";
 import { Chip } from "@/ui/premium/Chip";
 import { Segmentado } from "@/ui/premium/Segmentado";
-import { calcularMetaCientifica, OBJETIVOS_NUTRI, RITMOS_META } from "../metaCientifica";
+import { calcularMetaCientifica, calcularProjecaoPeso, OBJETIVOS_NUTRI, RITMOS_META, validarPesoMeta } from "../metaCientifica";
 import { hojeLocalISO } from "../persistencia";
 import type { ObjetivoNutri, PerfilNutri, RitmoMeta, SexoBiologico } from "../tipos";
 
@@ -18,21 +18,54 @@ export function SetupMeta({
   inicial,
   objetivoSugerido,
   aoContinuar,
+  aoSalvarSoObjetivo,
   aoCancelar,
+  titulo = "Sua meta científica",
+  subtitulo = "Preencha seus dados para calcular calorias e macros sob medida (Mifflin-St Jeor + dias de treino).",
+  etiquetaPasso = "PASSO 1/2",
+  textoBotao = "Escolher alimentação",
+  textoBotaoSecundario = "Salvar só objetivo",
+  salvando = false,
 }: {
   inicial: PerfilNutri | null;
   objetivoSugerido?: ObjetivoNutri | null;
   aoContinuar: (perfil: PerfilNutri) => void;
+  aoSalvarSoObjetivo?: (perfil: PerfilNutri) => void;
   aoCancelar?: () => void;
+  titulo?: string;
+  subtitulo?: string;
+  etiquetaPasso?: string | null;
+  textoBotao?: string;
+  textoBotaoSecundario?: string;
+  salvando?: boolean;
 }) {
-  const [objetivo, setObjetivo] = useState<ObjetivoNutri>(inicial?.objetivo ?? objetivoSugerido ?? "emagrecer");
+  const objetivoInicial = inicial?.objetivo ?? objetivoSugerido ?? "emagrecer";
+  const pesoInicial = inicial?.peso_atual_kg ?? 80;
+  const pesoAlvoPadrao =
+    inicial?.peso_alvo_kg ??
+    (objetivoInicial === "ganhar_massa" ? pesoInicial + 5 : objetivoInicial === "emagrecer" ? Math.max(35, pesoInicial - 5) : pesoInicial);
+
+  const [objetivo, setObjetivo] = useState<ObjetivoNutri>(objetivoInicial);
   const [sexo, setSexo] = useState<SexoBiologico>(inicial?.sexo ?? "masculino");
   const [idade, setIdade] = useState(String(inicial?.idade ?? 28));
   const [altura, setAltura] = useState(String(inicial?.altura_cm ?? 175));
-  const [pesoAtual, setPesoAtual] = useState(String(inicial?.peso_atual_kg ?? 82));
-  const [pesoAlvo, setPesoAlvo] = useState(String(inicial?.peso_alvo_kg ?? 75));
+  const [pesoAtual, setPesoAtual] = useState(String(pesoInicial));
+  const [pesoAlvo, setPesoAlvo] = useState(String(pesoAlvoPadrao));
   const [diasTreino, setDiasTreino] = useState(inicial?.dias_treino_semana ?? 4);
   const [ritmo, setRitmo] = useState<RitmoMeta>(inicial?.ritmo ?? "moderado");
+
+  const trocarObjetivo = (novo: ObjetivoNutri) => {
+    setObjetivo(novo);
+    const pAtual = Math.max(35, Math.min(250, numSeguro(pesoAtual, 80)));
+    const pAlvo = numSeguro(pesoAlvo, pAtual);
+    if (novo === "ganhar_massa" && pAlvo <= pAtual) {
+      setPesoAlvo(String(Math.min(250, Number((pAtual + 5).toFixed(1)))));
+    } else if (novo === "emagrecer" && pAlvo >= pAtual) {
+      setPesoAlvo(String(Math.max(35, Number((pAtual - 5).toFixed(1)))));
+    } else if (novo === "manter" || novo === "recomposicao") {
+      setPesoAlvo(String(Number(pAtual.toFixed(1))));
+    }
+  };
 
   const rascunho: PerfilNutri = useMemo(() => {
     const pAtual = Math.max(35, Math.min(250, numSeguro(pesoAtual, 80)));
@@ -50,10 +83,14 @@ export function SetupMeta({
       ritmo,
       ciclo_peso_em: inicial?.ciclo_peso_em ?? hoje,
       atualizado_em: new Date().toISOString(),
+      ...(inicial?.tutorial_treino_ok ? { tutorial_treino_ok: true } : {}),
+      ...(inicial?.tutorial_dieta_ok ? { tutorial_dieta_ok: true } : {}),
     };
   }, [objetivo, sexo, idade, altura, pesoAtual, pesoAlvo, diasTreino, ritmo, inicial]);
 
   const meta = useMemo(() => calcularMetaCientifica(rascunho), [rascunho]);
+  const erroPesoMeta = useMemo(() => validarPesoMeta(rascunho), [rascunho]);
+  const projecao = useMemo(() => calcularProjecaoPeso(rascunho, meta), [rascunho, meta]);
   const pedePesoAlvo = objetivo === "emagrecer" || objetivo === "ganhar_massa";
 
   return (
@@ -62,12 +99,12 @@ export function SetupMeta({
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-2 text-[14.5px] font-bold text-texto">
             <Calculator aria-hidden className="h-4 w-4 text-verde-3" />
-            Sua meta científica
+            {titulo}
           </span>
-          <Chip tom="n">PASSO 1/2</Chip>
+          {etiquetaPasso && <Chip tom="n">{etiquetaPasso}</Chip>}
         </div>
         <p className="text-[12.5px] leading-relaxed text-texto-2">
-          Preencha seus dados para calcular calorias e macros sob medida (Mifflin-St Jeor + dias de treino).
+          {subtitulo}
         </p>
       </Cartao>
 
@@ -80,7 +117,7 @@ export function SetupMeta({
               <button
                 key={o.id}
                 type="button"
-                onClick={() => setObjetivo(o.id)}
+                onClick={() => trocarObjetivo(o.id)}
                 data-setup-objetivo={o.id}
                 aria-pressed={ativo}
                 className={`pq-cartao flex flex-col gap-0.5 px-3 py-2.5 text-left transition-colors ${
@@ -117,14 +154,21 @@ export function SetupMeta({
           <CampoNumero rotulo="Altura (cm)" valor={altura} aoMudar={setAltura} min={125} max={225} dataTest="setup-altura" />
           <CampoNumero rotulo="Peso atual (kg)" valor={pesoAtual} aoMudar={setPesoAtual} min={35} max={250} passo="0.1" dataTest="setup-peso-atual" />
           {pedePesoAlvo ? (
-            <CampoNumero rotulo="Peso alvo (kg)" valor={pesoAlvo} aoMudar={setPesoAlvo} min={35} max={250} passo="0.1" dataTest="setup-peso-alvo" />
+            <CampoNumero rotulo="Peso meta (kg)" valor={pesoAlvo} aoMudar={setPesoAlvo} min={35} max={250} passo="0.1" dataTest="setup-peso-alvo" />
           ) : (
             <div className="flex flex-col justify-center rounded-xl border border-linha bg-superficie px-3 py-2">
-              <span className="text-[11px] text-texto-3">Peso alvo</span>
+              <span className="text-[11px] text-texto-3">Peso meta</span>
               <b className="text-[13.5px] font-semibold text-texto">Manter {rascunho.peso_atual_kg} kg</b>
             </div>
           )}
         </div>
+
+        {erroPesoMeta && (
+          <div className="flex items-start gap-2 rounded-xl border border-rosa/40 bg-rosa/10 px-3 py-2 text-[11.5px] text-rosa-3" data-setup-erro-peso-meta>
+            <AlertTriangle aria-hidden className="mt-0.5 h-3.5 w-3.5 flex-none" />
+            <span>{erroPesoMeta}</span>
+          </div>
+        )}
 
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between text-[12px]">
@@ -200,10 +244,17 @@ export function SetupMeta({
             <b className="text-[14px] font-bold tabular-nums text-ambar-3">{meta.gordura_g} g</b>
           </div>
         </div>
+        {projecao ? (
+          <div className="flex items-start gap-2 rounded-xl border border-verde/25 bg-verde/10 px-3 py-2 text-[11.5px] leading-relaxed text-forte" data-setup-projecao>
+            <CalendarClock aria-hidden className="mt-0.5 h-4 w-4 flex-none text-verde-3" />
+            <span>{projecao.frase}</span>
+          </div>
+        ) : null}
+
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-texto-2">
           <span>
-            {meta.semanas_estimadas
-              ? `Estimativa: ${rascunho.peso_atual_kg} → ${rascunho.peso_alvo_kg} kg (~${meta.semanas_estimadas} sem)`
+            {projecao
+              ? `Meta: ${rascunho.peso_atual_kg} → ${rascunho.peso_alvo_kg} kg (~${projecao.semanas_estimadas} sem)`
               : `Gasto diário estimado: ${meta.get_kcal} kcal`}
           </span>
           <span className="inline-flex items-center gap-1 text-ciano-3">
@@ -215,12 +266,29 @@ export function SetupMeta({
 
       <div className="flex flex-wrap gap-2">
         {aoCancelar && (
-          <Botao variante="g" onClick={aoCancelar}>
+          <Botao variante="g" disabled={salvando} onClick={aoCancelar}>
             Voltar
           </Botao>
         )}
-        <Botao variante="w" icone={ArrowRight} className="flex-1" onClick={() => aoContinuar(rascunho)} data-setup-avancar>
-          Escolher alimentação
+        {aoSalvarSoObjetivo && (
+          <Botao
+            variante="g"
+            disabled={salvando || !!erroPesoMeta}
+            onClick={() => aoSalvarSoObjetivo(rascunho)}
+            data-setup-salvar-so-objetivo
+          >
+            {textoBotaoSecundario}
+          </Botao>
+        )}
+        <Botao
+          variante="w"
+          icone={ArrowRight}
+          className="flex-1"
+          disabled={salvando || !!erroPesoMeta}
+          onClick={() => aoContinuar(rascunho)}
+          data-setup-avancar
+        >
+          {salvando ? "Salvando…" : textoBotao}
         </Botao>
       </div>
     </div>

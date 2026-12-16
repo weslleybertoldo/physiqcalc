@@ -1,9 +1,14 @@
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { Camera, ChefHat, RefreshCw, Salad, WifiOff } from "lucide-react";
+import { AlertTriangle, Camera, ChefHat, RefreshCw, Salad, WifiOff } from "lucide-react";
+import { calcularMetaCientifica, rotuloObjetivoNutri } from "@/dieta-interativa/metaCientifica";
+import { hojeLocalISO, lerEstadoDieta } from "@/dieta-interativa/persistencia";
+import { avaliarDivergenciaDieta } from "@/dieta-interativa/semaforo";
 import { cn } from "@/lib/utils";
+import { useSessao } from "@/nucleo/sessao";
 import { fmtKcal } from "@/nutricao/app/numeros";
 import { useDieta } from "@/nutricao/app/useDieta";
+import { Chip } from "@/ui/premium/Chip";
 import { Esqueleto } from "@/ui/premium/Estados";
 import { useOnline } from "@/ui/premium/useOnline";
 import { dietaDeHoje } from "./pecas/regras";
@@ -84,6 +89,57 @@ export default function CardDietaHoje() {
 
 function PratosDoApp() {
   const navigate = useNavigate();
+  const { usuario } = useSessao();
+  const resumo = useMemo(() => {
+    const uid = usuario?.id;
+    if (!uid) return null;
+    const estado = lerEstadoDieta(uid);
+    if (!estado.perfil) return null;
+    const meta = calcularMetaCientifica(estado.perfil);
+    const hoje = hojeLocalISO();
+    const base = estado.dias[hoje]?.some((r) => r.itens.length > 0)
+      ? estado.dias[hoje]
+      : (estado.cardapio_padrao ?? []);
+    const divergencia = avaliarDivergenciaDieta(base, estado.perfil, meta);
+    return { perfil: estado.perfil, meta, divergencia };
+  }, [usuario?.id]);
+
+  if (resumo?.divergencia) {
+    return (
+      <Mini marca="dieta-divergente" aoTocar={() => navigate("/dieta")} className="border-rosa/50 bg-rosa/5">
+        <Titulo />
+        <span className="mt-2">
+          <Chip tom="r" icone={AlertTriangle} data-card-dieta-divergente>
+            AJUSTAR DIETA
+          </Chip>
+        </span>
+        <span className="mt-auto block pt-2">
+          <b className="block truncate text-[13px] font-semibold text-rosa-3">{resumo.divergencia.titulo}</b>
+          <span className="mt-0.5 block text-[11.5px] leading-snug text-texto-2">Toque para atualizar para a nova meta.</span>
+        </span>
+      </Mini>
+    );
+  }
+
+  if (resumo) {
+    return (
+      <Mini marca="minha-dieta" aoTocar={() => navigate("/dieta")}>
+        <Titulo />
+        <span className="mt-auto block pt-3">
+          <b className="block text-[20px] font-bold leading-none tracking-[-0.02em] text-texto tabular-nums">
+            {resumo.meta.kcal_meta} <span className="text-[12px] font-medium text-texto-3">kcal/dia</span>
+          </b>
+          <span className="mt-1.5 block truncate text-[12px] text-texto-2">
+            {rotuloObjetivoNutri(resumo.perfil.objetivo)}
+            {resumo.perfil.peso_alvo_kg !== resumo.perfil.peso_atual_kg
+              ? ` · meta ${resumo.perfil.peso_alvo_kg} kg`
+              : ""}
+          </span>
+        </span>
+      </Mini>
+    );
+  }
+
   return (
     <Mini marca="pratos" aoTocar={() => navigate("/dieta")}>
       <Titulo />
