@@ -1,7 +1,8 @@
 // Physiq — Fase 1 / 1B: experiência completa de Minha Dieta Interativa (meta científica + 3 modelos prontos + montar do zero + semáforo + dicas + sincronização em nuvem).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BookmarkCheck, Check, ChefHat, Cloud, CloudOff, Layers, Plus, Settings2, Utensils } from "lucide-react";
+import { AlertTriangle, BookmarkCheck, CalendarClock, Check, ChefHat, Cloud, CloudOff, Layers, Plus, RefreshCw, Settings2, Utensils } from "lucide-react";
 import { toast } from "sonner";
+import { mudarObjetivo } from "@/app-aluno/sozinho/api";
 import { novoId } from "@/lib/novoId";
 import { PratosProntos } from "@/nutricao/app/ui/PratosProntos";
 import { Botao } from "@/ui/premium/Botao";
@@ -10,11 +11,11 @@ import { Chip, type TomChip } from "@/ui/premium/Chip";
 import { Segmentado } from "@/ui/premium/Segmentado";
 import { criarItemDeAlimento } from "../alimentosBase";
 import { gerarDicasDoDia } from "../dicas";
-import { calcularMetaCientifica, rotuloObjetivoNutri } from "../metaCientifica";
+import { calcularMetaCientifica, calcularProjecaoPeso, rotuloObjetivoNutri } from "../metaCientifica";
 import { criarRefeicoesVazias } from "../modelosProntos";
 import { lerDietaInterativaNuvem, salvarDietaInterativaNuvem } from "../nuvem";
 import { clonarRefeicoes, hojeLocalISO, lerEstadoDieta, mesclarEstadosDieta, salvarEstadoDieta } from "../persistencia";
-import { avaliarDiaInterativo } from "../semaforo";
+import { avaliarDiaInterativo, avaliarDivergenciaDieta } from "../semaforo";
 import type {
   AdicaoSugerida,
   AlimentoBase,
@@ -176,10 +177,16 @@ export function MinhaDieta({
 
   const perfilAtivo = estado.perfil;
   const meta = useMemo(() => (perfilAtivo ? calcularMetaCientifica(perfilAtivo) : null), [perfilAtivo]);
+  const projecao = useMemo(() => (perfilAtivo && meta ? calcularProjecaoPeso(perfilAtivo, meta) : null), [perfilAtivo, meta]);
   const avaliacao = useMemo(
     () => (meta ? avaliarDiaInterativo(refeicoesHoje, meta) : null),
     [refeicoesHoje, meta],
   );
+  const divergencia = useMemo(() => {
+    if (!perfilAtivo || !meta) return null;
+    const base = refeicoesHoje.some((r) => r.itens.length > 0) ? refeicoesHoje : (estado.cardapio_padrao ?? []);
+    return avaliarDivergenciaDieta(base, perfilAtivo, meta);
+  }, [perfilAtivo, meta, refeicoesHoje, estado.cardapio_padrao]);
   const dicas = useMemo(
     () => (meta && avaliacao ? gerarDicasDoDia(refeicoesHoje, meta, avaliacao) : []),
     [refeicoesHoje, meta, avaliacao],
@@ -193,10 +200,37 @@ export function MinhaDieta({
     }
   };
 
+  const sincronizarObjetivoApp = (objetivo: PerfilNutri["objetivo"]) => {
+    if (objetivo === "emagrecer" || objetivo === "manter" || objetivo === "ganhar_massa") {
+      void mudarObjetivo(objetivo).catch(() => {
+        /* silencioso: pode estar offline ou em ambiente sem matrícula do app */
+      });
+    }
+  };
+
   const concluirPassoMeta = (perfil: PerfilNutri) => {
     setPerfilTemp(perfil);
     setSetup("modelo");
     rolarParaOTopo();
+  };
+
+  const salvarSoObjetivo = (perfil: PerfilNutri) => {
+    const novoMeta = calcularMetaCientifica(perfil);
+    atualizarEstado({
+      ...estado,
+      perfil,
+    });
+    sincronizarObjetivoApp(perfil.objetivo);
+    setPerfilTemp(perfil);
+    setSetup("nenhum");
+    rolarParaOTopo();
+    const base = refeicoesHoje.some((r) => r.itens.length > 0) ? refeicoesHoje : (estado.cardapio_padrao ?? []);
+    const div = avaliarDivergenciaDieta(base, perfil, novoMeta);
+    if (div) {
+      toast.warning("Objetivo atualizado! Sua dieta atual ficou divergente da nova meta.");
+    } else {
+      toast.success("Objetivo e meta atualizados!");
+    }
   };
 
   const concluirEscolhaModelo = (nivel: NivelModelo, refeicoes: RefeicaoInterativa[]) => {
@@ -210,6 +244,7 @@ export function MinhaDieta({
       cardapio_padrao: nivel === "personalizado" ? estado.cardapio_padrao : clonarRefeicoes(clonadas, true),
       dias: { ...estado.dias, [hoje]: clonadas },
     });
+    sincronizarObjetivoApp(perfilFinal.objetivo);
     setSetup("nenhum");
     rolarParaOTopo();
     toast.success(nivel === "personalizado" ? "Pronto! Monte suas refeições abaixo." : "Base aplicada! Toque em qualquer refeição para editar.");
@@ -367,6 +402,9 @@ export function MinhaDieta({
           inicial={perfilTemp ?? perfilAtivo}
           objetivoSugerido={objetivoInicial}
           aoContinuar={concluirPassoMeta}
+          aoSalvarSoObjetivo={perfilAtivo ? salvarSoObjetivo : undefined}
+          textoBotao={perfilAtivo ? "Atualizar alimentação" : "Escolher alimentação"}
+          textoBotaoSecundario="Salvar só objetivo"
           aoCancelar={perfilAtivo ? () => setSetup("nenhum") : undefined}
         />
       ) : setup === "modelo" && (perfilTemp ?? perfilAtivo) ? (
@@ -379,25 +417,72 @@ export function MinhaDieta({
         />
       ) : perfilAtivo && meta && avaliacao ? (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-verde/25 bg-verde/10 px-3.5 py-2.5" data-dieta-faixa-objetivo>
-            <span className="text-[12px] text-forte">
-              <b className="text-verde-3">{rotuloObjetivoNutri(perfilAtivo.objetivo)}</b>
-              {perfilAtivo.peso_alvo_kg !== perfilAtivo.peso_atual_kg
-                ? ` · ${perfilAtivo.peso_atual_kg} → ${perfilAtivo.peso_alvo_kg} kg`
-                : ` · ${perfilAtivo.peso_atual_kg} kg`}
-              {meta.semanas_estimadas ? ` (~${meta.semanas_estimadas} sem)` : ""}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setPerfilTemp(perfilAtivo);
-                setSetup("meta");
-              }}
-              className="text-[11px] font-semibold text-verde-3 underline underline-offset-2"
-            >
-              Ajustar
-            </button>
+          <div
+            className={`flex flex-col gap-2 rounded-2xl border px-3.5 py-2.5 ${
+              divergencia ? "border-rosa/50 bg-rosa/10" : "border-verde/25 bg-verde/10"
+            }`}
+            data-dieta-faixa-objetivo
+            data-dieta-divergente={divergencia ? divergencia.direcao : "nao"}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-forte">
+                <b className={divergencia ? "text-rosa-3" : "text-verde-3"}>{rotuloObjetivoNutri(perfilAtivo.objetivo)}</b>
+                <span>
+                  {perfilAtivo.peso_alvo_kg !== perfilAtivo.peso_atual_kg
+                    ? `· ${perfilAtivo.peso_atual_kg} → ${perfilAtivo.peso_alvo_kg} kg`
+                    : `· ${perfilAtivo.peso_atual_kg} kg`}
+                </span>
+                {divergencia && (
+                  <Chip tom="r" icone={AlertTriangle} data-dieta-tag-divergente>
+                    {divergencia.tag}
+                  </Chip>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setPerfilTemp(perfilAtivo);
+                  setSetup("meta");
+                }}
+                data-dieta-editar-objetivo
+                className={`text-[11px] font-semibold underline underline-offset-2 ${divergencia ? "text-rosa-3" : "text-verde-3"}`}
+              >
+                Editar objetivo
+              </button>
+            </div>
+            {projecao && (
+              <p className="flex items-start gap-1.5 text-[11.5px] leading-relaxed text-forte" data-dieta-projecao>
+                <CalendarClock aria-hidden className="mt-0.5 h-3.5 w-3.5 flex-none text-verde-3" />
+                <span>{projecao.frase}</span>
+              </p>
+            )}
           </div>
+
+          {divergencia && (
+            <Cartao className="flex flex-col gap-2.5 border-rosa/55 bg-rosa/10 px-4 py-3.5" data-dieta-alerta-divergencia={divergencia.direcao}>
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle aria-hidden className="mt-0.5 h-4 w-4 flex-none text-rosa-3" />
+                <div className="min-w-0 flex-1">
+                  <b className="block text-[13px] font-bold text-texto">{divergencia.titulo}</b>
+                  <p className="mt-0.5 text-[12px] leading-relaxed text-forte">{divergencia.mensagem}</p>
+                </div>
+              </div>
+              <Botao
+                variante="w"
+                tamanho="sm"
+                icone={RefreshCw}
+                className="w-full"
+                onClick={() => {
+                  setPerfilTemp(perfilAtivo);
+                  setSetup("modelo");
+                  rolarParaOTopo();
+                }}
+                data-dieta-atualizar-divergencia
+              >
+                Atualizar dieta para o novo objetivo
+              </Botao>
+            </Cartao>
+          )}
 
           <CardSemaforo
             meta={meta}

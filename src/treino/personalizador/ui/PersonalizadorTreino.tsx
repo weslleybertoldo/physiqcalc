@@ -86,6 +86,8 @@ const TOM_NIVEL: Record<NivelRegiao, TomChip> = {
 
 function rolarParaOTopo() {
   try {
+    const scroller = document.querySelector<HTMLElement>("[data-tutorial-scroll]");
+    if (scroller) scroller.scrollTop = 0;
     window.scrollTo({ top: 0 });
   } catch {
     // jsdom nos testes unitários não implementa window.scrollTo
@@ -94,9 +96,30 @@ function rolarParaOTopo() {
 
 export function PersonalizadorTreino({
   catalogoExterno,
+  diasIniciais,
+  modoTutorial = false,
+  textoBotaoAplicar,
+  dicaPasso1,
+  dicaPasso2,
+  aoVoltar,
+  aoConcluir,
 }: {
   /** Permite injetar catálogo em testes unitários sem precisar de PowerSync real. */
   catalogoExterno?: readonly ExercicioCatalogo[];
+  /** Pré-preenche os dias da semana (ex.: a partir da frequência informada na Etapa 1 do tutorial). */
+  diasIniciais?: readonly DiaSemana[];
+  /** Ajusta layout/textos para rodar embutido no tutorial de primeiro login. */
+  modoTutorial?: boolean;
+  /** Rótulo customizado do botão principal de aplicação na semana. */
+  textoBotaoAplicar?: string;
+  /** Dica curta exibida no passo 1 quando em modo tutorial. */
+  dicaPasso1?: string;
+  /** Dica curta exibida no passo 2 quando em modo tutorial. */
+  dicaPasso2?: string;
+  /** Ação do botão voltar no passo 1 (no tutorial, volta para editar os dados). */
+  aoVoltar?: () => void;
+  /** Chamado depois que o treino é aplicado na semana (substitui o navigate('/treino') padrão). */
+  aoConcluir?: () => void;
 } = {}) {
   const navigate = useNavigate();
   const db = usePowerSync();
@@ -107,7 +130,10 @@ export function PersonalizadorTreino({
   const userId = user?.id ?? null;
 
   const [catalogo, setCatalogo] = useState<readonly ExercicioCatalogo[]>(catalogoExterno ?? CATALOGO_FALLBACK);
-  const [config, setConfig] = useState<ConfigPersonalizador>(CONFIG_PADRAO_PERSONALIZADOR);
+  const [config, setConfig] = useState<ConfigPersonalizador>(() => ({
+    ...CONFIG_PADRAO_PERSONALIZADOR,
+    dias: diasIniciais && diasIniciais.length > 0 ? ordenarDiasSemana([...diasIniciais]) : CONFIG_PADRAO_PERSONALIZADOR.dias,
+  }));
   const [passo, setPasso] = useState<1 | 2>(1);
   const [gerado, setGerado] = useState<TreinoPersonalizadoGerado | null>(null);
   const [diaAtivoIdx, setDiaAtivoIdx] = useState(0);
@@ -244,8 +270,12 @@ export function PersonalizadorTreino({
       const pronto = converterParaTreinoPronto(gerado);
       await aplicarTreinoPronto(db, pronto, userId);
       setConfirmarSemana(null);
-      toast.success("Treino personalizado aplicado na sua semana!");
-      navigate("/treino", { replace: true });
+      if (aoConcluir) {
+        aoConcluir();
+      } else {
+        toast.success("Treino personalizado aplicado na sua semana!");
+        navigate("/treino", { replace: true });
+      }
     } catch (e) {
       console.error("[PersonalizarTreino] aplicar", e);
       toast.error("Não deu para aplicar o treino agora. Tente de novo.");
@@ -272,7 +302,7 @@ export function PersonalizadorTreino({
     const enfases = volumesAtivos.filter((v) => v.nivel === "enfase");
 
     return (
-      <div className={CLASSE_PAGINA_APP} data-personalizador-passo="2">
+      <div className={modoTutorial ? "flex flex-col gap-3.5" : CLASSE_PAGINA_APP} data-personalizador-passo="2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <button
@@ -300,6 +330,13 @@ export function PersonalizadorTreino({
             <Chip tom="n" className="flex-none">PASSO 2/2</Chip>
           )}
         </div>
+
+        {dicaPasso2 && (
+          <div className="flex items-start gap-2 rounded-2xl border border-violeta/30 bg-violeta/10 px-3.5 py-2.5 text-[12px] leading-relaxed text-forte" data-tutorial-dica-treino-2>
+            <Sparkles aria-hidden className="mt-0.5 h-4 w-4 flex-none text-violeta-3" />
+            <span>{dicaPasso2}</span>
+          </div>
+        )}
 
         {/* Cartão Volume semanal científico */}
         <Cartao brilho className="flex flex-col gap-3 px-4 py-4" data-volume-semanal>
@@ -435,7 +472,7 @@ export function PersonalizadorTreino({
             onClick={() => void pedirAplicacao()}
             data-personalizador-aplicar
           >
-            {aplicando ? "Aplicando…" : "Aplicar na semana"}
+            {aplicando ? "Aplicando…" : (textoBotaoAplicar ?? "Aplicar na semana")}
           </Botao>
         </div>
 
@@ -511,13 +548,14 @@ export function PersonalizadorTreino({
   const localAtual = LOCAIS.find((l) => l.id === config.local)?.rotulo ?? "Academia";
 
   return (
-    <div className={CLASSE_PAGINA_APP} data-personalizador-passo="1">
+    <div className={modoTutorial ? "flex flex-col gap-3.5" : CLASSE_PAGINA_APP} data-personalizador-passo="1">
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <button
             type="button"
-            onClick={() => navigate(-1)}
-            aria-label="Voltar"
+            onClick={() => (aoVoltar ? aoVoltar() : navigate(-1))}
+            aria-label={aoVoltar ? "Voltar para meus dados" : "Voltar"}
+            data-personalizador-voltar-passo1
             className="flex h-9 w-9 flex-none items-center justify-center rounded-xl border border-linha bg-superficie text-texto"
           >
             <ArrowLeft aria-hidden className="h-4 w-4" />
@@ -529,6 +567,13 @@ export function PersonalizadorTreino({
         </div>
         <Chip tom="t" className="flex-none">PASSO 1/2</Chip>
       </div>
+
+      {dicaPasso1 && (
+        <div className="flex items-start gap-2 rounded-2xl border border-violeta/30 bg-violeta/10 px-3.5 py-2.5 text-[12px] leading-relaxed text-forte" data-tutorial-dica-treino-1>
+          <Sparkles aria-hidden className="mt-0.5 h-4 w-4 flex-none text-violeta-3" />
+          <span>{dicaPasso1}</span>
+        </div>
+      )}
 
       {/* Card 1: Dias da semana + Duração / Nível / Local */}
       <Cartao brilho className="flex flex-col gap-3 px-4 py-4">

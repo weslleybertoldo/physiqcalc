@@ -1,6 +1,16 @@
 // Physiq — Fase 1: semáforo nutricional em tempo real (Verde = dentro da meta · Amarelo = saindo · Vermelho = fora).
 import { macrosDoItemLivre, somarMacrosLivres } from "./alimentosBase";
-import type { AvaliacaoDia, AvaliacaoMacro, AvaliacaoRefeicao, CorSemaforo, MetaCientifica, RefeicaoInterativa } from "./tipos";
+import { rotuloObjetivoNutri } from "./metaCientifica";
+import type {
+  AvaliacaoDia,
+  AvaliacaoMacro,
+  AvaliacaoRefeicao,
+  CorSemaforo,
+  DivergenciaDieta,
+  MetaCientifica,
+  PerfilNutri,
+  RefeicaoInterativa,
+} from "./tipos";
 
 function avaliarCalorias(atual: number, meta: number, temAlimentos: boolean): AvaliacaoMacro {
   const diferenca = Math.round(atual - meta);
@@ -116,5 +126,51 @@ export function avaliarDiaInterativo(refeicoes: readonly RefeicaoInterativa[], m
     rotulo_geral: rotuloGeral,
     por_refeicao: porRefeicao,
     tem_alimentos: temAlimentos,
+  };
+}
+
+/**
+ * Detecta quando a alimentação montada está divergente do objetivo/meta atual do aluno
+ * (ex.: mudou objetivo de Perder peso para Ganhar massa sem atualizar a dieta).
+ */
+export function avaliarDivergenciaDieta(
+  refeicoes: readonly RefeicaoInterativa[],
+  perfil: Pick<PerfilNutri, "objetivo">,
+  meta: Pick<MetaCientifica, "kcal_meta" | "get_kcal">,
+): DivergenciaDieta | null {
+  const todosItens = refeicoes.flatMap((r) => r.itens);
+  if (todosItens.length === 0 || meta.kcal_meta <= 0) return null;
+
+  const totais = somarMacrosLivres(todosItens.map(macrosDoItemLivre));
+  const kcalDieta = Math.round(totais.kcal);
+  const diff = kcalDieta - meta.kcal_meta;
+  const absDiff = Math.abs(diff);
+  const pctDesvio = absDiff / meta.kcal_meta;
+
+  const direcaoIncompativelComObjetivo =
+    (perfil.objetivo === "emagrecer" && kcalDieta >= meta.get_kcal) ||
+    (perfil.objetivo === "ganhar_massa" && kcalDieta <= meta.get_kcal);
+
+  if (pctDesvio <= 0.12 && absDiff < 250 && !direcaoIncompativelComObjetivo) {
+    return null;
+  }
+
+  const direcao: "acima" | "abaixo" = diff >= 0 ? "acima" : "abaixo";
+  const objetivoNome = rotuloObjetivoNutri(perfil.objetivo);
+  const tag = direcao === "acima" ? "DIETA ACIMA DO OBJETIVO" : "DIETA ABAIXO DO OBJETIVO";
+  const titulo =
+    direcao === "acima"
+      ? `Dieta acima da meta para ${objetivoNome}`
+      : `Dieta abaixo da meta para ${objetivoNome}`;
+  const mensagem = `Seu plano alimentar atual soma ${kcalDieta} kcal — ${absDiff} kcal ${direcao} da meta de ${meta.kcal_meta} kcal para ${objetivoNome}. Atualize sua dieta para acompanhar o novo objetivo.`;
+
+  return {
+    direcao,
+    kcal_dieta: kcalDieta,
+    kcal_meta: meta.kcal_meta,
+    diferenca_kcal: absDiff,
+    tag,
+    titulo,
+    mensagem,
   };
 }

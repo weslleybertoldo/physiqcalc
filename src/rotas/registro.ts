@@ -162,8 +162,8 @@ function montarGates(mapa: Record<string, unknown>): { nome: string; Gate: Gate 
     Object.entries(mapa)
       .map(([caminho, mod]) => ({ nome: nomeDoArquivo(caminho), Gate: (mod as { default?: Gate }).default }))
       .filter((g): g is { nome: string; Gate: Gate } => Boolean(g.Gate) && !g.nome.startsWith("_") && !/\.(test|spec)$/.test(g.nome)),
-    // ordem: bloqueios de acesso primeiro, depois cobrança e faixas
-    ["GateBloqueioMaster", "GateBloqueioAluno", "GateAcessoApp", "GateSemModulo", "GatePlano", "GatePagamentoPendente", "FaixaAvisoPlano"],
+    // ordem: bloqueios de acesso primeiro, depois cobrança, tutorial inicial e faixas
+    ["GateBloqueioMaster", "GateBloqueioAluno", "GateAcessoApp", "GateSemModulo", "GatePlano", "GatePagamentoPendente", "GateTutorialPrimeiroLogin", "FaixaAvisoPlano"],
   );
 }
 

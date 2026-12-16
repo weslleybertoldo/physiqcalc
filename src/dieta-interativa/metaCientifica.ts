@@ -1,5 +1,5 @@
 // Physiq — Fase 1: motor de meta nutricional científica (Mifflin-St Jeor + fator de treino + pisos seguros).
-import type { MetaCientifica, ObjetivoNutri, PerfilNutri, RitmoMeta } from "./tipos";
+import type { MetaCientifica, ObjetivoNutri, PerfilNutri, ProjecaoPeso, RitmoMeta } from "./tipos";
 
 export const OBJETIVOS_NUTRI: ReadonlyArray<{ id: ObjetivoNutri; rotulo: string; curto: string; dica: string }> = [
   { id: "emagrecer", rotulo: "Perder peso", curto: "Perder peso", dica: "Déficit controlado preservando massa magra" },
@@ -113,5 +113,67 @@ export function calcularMetaCientifica(p: PerfilNutri): MetaCientifica {
     semanas_estimadas: semanasEstimadas,
     ritmo_kg_semana: ritmoKgSemana,
     aviso_piso: avisoPiso,
+  };
+}
+
+const MESES_PT = [
+  "janeiro",
+  "fevereiro",
+  "março",
+  "abril",
+  "maio",
+  "junho",
+  "julho",
+  "agosto",
+  "setembro",
+  "outubro",
+  "novembro",
+  "dezembro",
+] as const;
+
+function formatarDecimalPt(valor: number): string {
+  return valor.toFixed(1).replace(".", ",");
+}
+
+/** Valida se o peso meta faz sentido para o objetivo escolhido. */
+export function validarPesoMeta(p: Pick<PerfilNutri, "objetivo" | "peso_atual_kg" | "peso_alvo_kg">): string | null {
+  if (p.objetivo === "emagrecer" && p.peso_alvo_kg >= p.peso_atual_kg) {
+    return `Para perder peso, informe um peso meta abaixo de ${p.peso_atual_kg} kg.`;
+  }
+  if (p.objetivo === "ganhar_massa" && p.peso_alvo_kg <= p.peso_atual_kg) {
+    return `Para ganhar massa, informe um peso meta acima de ${p.peso_atual_kg} kg.`;
+  }
+  return null;
+}
+
+/**
+ * Projeção realista para atingir o peso meta dentro do ritmo recomendado:
+ * ex.: "Seguindo essa dieta, a projeção é chegar em 85 kg em abril de 2027 (ganho de ~1,2 kg/mês)."
+ */
+export function calcularProjecaoPeso(
+  p: Pick<PerfilNutri, "objetivo" | "peso_atual_kg" | "peso_alvo_kg">,
+  meta: Pick<MetaCientifica, "delta_kcal" | "semanas_estimadas">,
+  referencia: Date = new Date(),
+): ProjecaoPeso | null {
+  if (!meta.semanas_estimadas || meta.semanas_estimadas < 1) return null;
+  if (p.objetivo !== "emagrecer" && p.objetivo !== "ganhar_massa") return null;
+  if (p.objetivo === "emagrecer" && p.peso_alvo_kg >= p.peso_atual_kg) return null;
+  if (p.objetivo === "ganhar_massa" && p.peso_alvo_kg <= p.peso_atual_kg) return null;
+
+  const direcao = p.objetivo === "ganhar_massa" ? "ganho" : "perda";
+  const kgPorMes = Math.max(0.2, Number(((Math.abs(meta.delta_kcal) * 30) / 7700).toFixed(1)));
+  const alvoData = new Date(referencia.getTime() + meta.semanas_estimadas * 7 * 86_400_000);
+  const mesNome = MESES_PT[alvoData.getMonth()] ?? "mês estimado";
+  const anoAlvo = alvoData.getFullYear();
+  const mesEstimado = anoAlvo === referencia.getFullYear() ? mesNome : `${mesNome} de ${anoAlvo}`;
+  const pesoMetaTxt = Number.isInteger(p.peso_alvo_kg) ? String(p.peso_alvo_kg) : formatarDecimalPt(p.peso_alvo_kg);
+
+  const frase = `Seguindo essa dieta, a projeção é chegar em ${pesoMetaTxt} kg em ${mesEstimado} (${direcao} de ~${formatarDecimalPt(kgPorMes)} kg/mês).`;
+  return {
+    direcao,
+    kg_por_mes: kgPorMes,
+    mes_estimado: mesEstimado,
+    semanas_estimadas: meta.semanas_estimadas,
+    frase,
   };
 }

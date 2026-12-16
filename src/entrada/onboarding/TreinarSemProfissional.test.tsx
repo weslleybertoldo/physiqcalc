@@ -102,7 +102,7 @@ describe("Boas-vindas › Treinar sem profissional (W7b)", () => {
     expect(screen.getByText("7 DIAS GRÁTIS")).toBeInTheDocument();
   });
 
-  it("objetivo + plano → entra no app com os dias grátis e abre os treinos prontos", async () => {
+  it("objetivo + plano → entra no app com os dias grátis e abre o tutorial inicial", async () => {
     h.entrar.mockResolvedValue({ paciente_id: "p1", teste_ate: "2026-10-07T02:59:59Z", ja_era: false });
     abrir(<TreinarSemProfissional />);
     fireEvent.click(screen.getByRole("button", { name: "Quero treinar sozinho" }));
@@ -123,7 +123,7 @@ describe("Boas-vindas › Treinar sem profissional (W7b)", () => {
     );
     expect(await screen.findByText(/Pronto! Grátis até 06\/10/)).toBeInTheDocument();
     expect(h.recarregar).toHaveBeenCalled();
-    await waitFor(() => expect(h.navegar).toHaveBeenCalledWith("/perfil/treinos-prontos?inicio=1", { replace: true }), { timeout: 3000 });
+    await waitFor(() => expect(h.navegar).toHaveBeenCalledWith("/", { replace: true }), { timeout: 3000 });
   });
 
   it("recusa do banco vira a frase (ex.: já está com um profissional)", async () => {
