@@ -44,6 +44,7 @@ import {
   gerarTreinoPersonalizado,
   ordenarDiasSemana,
   proximoNivelRegiao,
+  regiaoDoExercicio,
   rotuloDiaCompleto,
   seriesAlvoRegiao,
 } from "../motorCientifico";
@@ -234,6 +235,7 @@ export function PersonalizadorTreino({
     if (!trocando || !gerado) return;
     setGerado((atual) => {
       if (!atual) return atual;
+      const novaRegiao = regiaoDoExercicio(novo);
       const dias = atual.dias.map((d, di) => {
         if (di !== trocando.diaIdx) return d;
         const exercicios = d.exercicios.map((ex, ei) =>
@@ -244,6 +246,7 @@ export function PersonalizadorTreino({
                 exercicio_id: novo.id,
                 nome: novo.nome,
                 grupo_muscular: novo.grupo_muscular,
+                regiao: novaRegiao ?? ex.regiao,
                 imagem_url: novo.imagem_url ?? null,
                 padrao_movimento: novo.padrao_movimento ?? null,
                 equipamento: novo.equipamento ?? null,
@@ -253,7 +256,16 @@ export function PersonalizadorTreino({
         );
         return { ...d, exercicios };
       });
-      return { ...atual, dias };
+      const contagem = new Map<RegiaoId, number>();
+      for (const d of dias) {
+        for (const ex of d.exercicios) {
+          if (ex.regiao !== "alongamento") {
+            contagem.set(ex.regiao, (contagem.get(ex.regiao) ?? 0) + ex.series);
+          }
+        }
+      }
+      const volumes = atual.volumes.map((v) => ({ ...v, seriesSemana: contagem.get(v.id) ?? 0 }));
+      return { ...atual, dias, volumes };
     });
     setTrocando(null);
     toast.success(`Trocado para ${novo.nome}`);
@@ -324,7 +336,7 @@ export function PersonalizadorTreino({
           </div>
           {enfases.length > 0 ? (
             <Chip tom="t" icone={Star} className="flex-none">
-              {enfases[0].nome.toUpperCase()}
+              {enfases.length === 1 ? enfases[0].nome.toUpperCase() : `${enfases.length} ÊNFASES`}
             </Chip>
           ) : (
             <Chip tom="n" className="flex-none">PASSO 2/2</Chip>

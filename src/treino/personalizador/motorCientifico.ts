@@ -4,6 +4,7 @@
 import { type DiaSemana, type TreinoPronto } from "@/app-aluno/sozinho/regras";
 import { entrada3d } from "@/lib/exercicios3d";
 import { blocoDoGrupoMuscular } from "@/lib/gruposMusculares";
+import { estimarDuracaoMin } from "../duracao";
 import type {
   ConfigPersonalizador,
   DefinicaoRegiao,
@@ -92,11 +93,35 @@ export function ordenarDiasSemana(dias: readonly DiaSemana[]): DiaSemana[] {
   return unicos.sort((a, b) => DIAS_SEMANA_UI.indexOf(a) - DIAS_SEMANA_UI.indexOf(b));
 }
 
+/** Pisos semanais alinhados com `REGIOES_VOLUME` em `volumeSemanaAtiva.ts` para que Ênfase nunca caia para Equilibrado nem Normal caia para Leve. */
+const ENFASE_MIN_SEMANA: Record<RegiaoId, number> = {
+  peitoral: 14,
+  ombros: 14,
+  costas: 14,
+  quadriceps: 14,
+  gluteo_posterior: 14,
+  biceps_triceps: 14,
+  panturrilha: 12,
+  abdomen: 12,
+};
+
+const NORMAL_MIN_SEMANA: Record<RegiaoId, number> = {
+  peitoral: 6,
+  ombros: 6,
+  costas: 6,
+  quadriceps: 6,
+  gluteo_posterior: 6,
+  biceps_triceps: 6,
+  panturrilha: 5,
+  abdomen: 5,
+};
+
 export function seriesAlvoRegiao(regiao: RegiaoId, nivel: NivelRegiao, experiencia: NivelExperiencia): number {
   if (nivel === "remover") return 0;
   const def = REGIOES_CORPO.find((r) => r.id === regiao)!;
-  const bruto = def.seriesBase[nivel] * MULT_EXPERIENCIA[experiencia];
-  return Math.max(3, Math.min(20, Math.round(bruto)));
+  const bruto = Math.round(def.seriesBase[nivel] * MULT_EXPERIENCIA[experiencia]);
+  const piso = nivel === "enfase" ? ENFASE_MIN_SEMANA[regiao] : nivel === "normal" ? NORMAL_MIN_SEMANA[regiao] : 3;
+  return Math.max(piso, Math.min(20, bruto));
 }
 
 export function configAlongamento(nivel: NivelRegiao): { exerciciosPorSessao: number; minutosPorSessao: number } {
@@ -296,7 +321,10 @@ export function descreverDivisaoCalculada(config: ConfigPersonalizador): {
   const removidas = REGIOES_CORPO.filter((r) => config.regioes[r.id] === "remover").map((r) => r.nome);
 
   const partes: string[] = [];
-  if (enfases.length > 0) partes.push(`ênfase em ${enfases.join(" e ")}`);
+  if (enfases.length > 0) {
+    const listaEnfases = enfases.length <= 1 ? enfases[0] : `${enfases.slice(0, -1).join(", ")} e ${enfases[enfases.length - 1]}`;
+    partes.push(`ênfase em ${listaEnfases}`);
+  }
   const detalhes: string[] = ["48h+ de descanso"];
   if (removidas.length > 0) detalhes.push(`sem ${removidas.slice(0, 2).join(", ")}${removidas.length > 2 ? ` (+${removidas.length - 2})` : ""}`);
   if (config.alongamento !== "remover") detalhes.push(`+ mobilidade (${ROTULO_NIVEL_REGIAO[config.alongamento].toLowerCase()})`);
@@ -411,10 +439,11 @@ export function gerarTreinoPersonalizado(
     }
   }
 
-  // Teto de séries de força por sessão pela duração escolhida
+  // Teto de séries de força por sessão pela duração escolhida (flexibilizado apenas para preservar o piso científico das ênfases)
   const tetoSeriesSessao = config.duracao === 45 ? 16 : config.duracao === 75 ? 26 : 21;
   const usadosNaSemana = new Map<string, number>();
   const seriesEfetivasPorRegiao = new Map<RegiaoId, number>();
+  const ocorrenciaPorRegiao = new Map<RegiaoId, number>();
   const diasGerados: DiaTreinoGerado[] = [];
 
   for (let i = 0; i < diasOrdenados.length; i++) {
@@ -432,23 +461,37 @@ export function gerarTreinoPersonalizado(
       return prio(b) - prio(a);
     });
 
-    // Calcula cota de séries por região neste dia
+    // Calcula cota exata de séries por região neste dia (distribuindo resto pelas ocorrências) + piso científico inegociável
     const cotas = regioesDia.map((r) => {
-      const alvoSemana = seriesAlvoRegiao(r, config.regioes[r], config.experiencia);
+      const nivel = config.regioes[r];
+      const alvoSemana = seriesAlvoRegiao(r, nivel, config.experiencia);
       const freq = Math.max(1, frequenciaPorRegiao.get(r) ?? 1);
-      const porSessao = Math.max(2, Math.round(alvoSemana / freq));
-      return { regiao: r, series: porSessao };
+      const idxOcorrencia = ocorrenciaPorRegiao.get(r) ?? 0;
+      ocorrenciaPorRegiao.set(r, idxOcorrencia + 1);
+
+      const base = Math.floor(alvoSemana / freq);
+      const resto = alvoSemana % freq;
+      const porSessao = Math.max(2, base + (idxOcorrencia < resto ? 1 : 0));
+
+      const pisoSemana = nivel === "enfase" ? ENFASE_MIN_SEMANA[r] : nivel === "normal" ? NORMAL_MIN_SEMANA[r] : 4;
+      const pisoBase = Math.floor(pisoSemana / freq);
+      const pisoResto = pisoSemana % freq;
+      const piso = Math.min(porSessao, Math.max(2, pisoBase + (idxOcorrencia < pisoResto ? 1 : 0)));
+
+      return { regiao: r, series: porSessao, piso };
     });
 
-    // Ajusta suavemente se passar muito do teto de duração (preservando sempre Ênfase acima das demais)
+    // Ajusta suavemente se passar do teto de duração, cortando primeiro Leve → Normal → gordura acima do piso de Ênfase.
+    // Nunca derruba uma região em Ênfase abaixo do limiar científico de Ênfase (14/12 sér./sem) nem Normal abaixo de Equilibrado (6/5 sér./sem).
+    const pesoReducao = (nv: NivelRegiao) => (nv === "leve" ? 2 : nv === "normal" ? 1 : 0);
     let somaSessao = cotas.reduce((acc, c) => acc + c.series, 0);
     while (somaSessao > tetoSeriesSessao) {
       const alvoReducao = [...cotas]
-        .filter((c) => c.series > (config.regioes[c.regiao] === "enfase" ? 4 : 2))
+        .filter((c) => c.series > c.piso)
         .sort((a, b) => {
-          const wA = config.regioes[a.regiao] === "enfase" ? 0 : 1;
-          const wB = config.regioes[b.regiao] === "enfase" ? 0 : 1;
-          return wB - wA || b.series - a.series;
+          const wA = pesoReducao(config.regioes[a.regiao]);
+          const wB = pesoReducao(config.regioes[b.regiao]);
+          return wB - wA || b.series - b.piso - (a.series - a.piso) || b.series - a.series;
         })[0];
       if (!alvoReducao) break;
       alvoReducao.series -= 1;
@@ -462,8 +505,8 @@ export function gerarTreinoPersonalizado(
       const nivel = config.regioes[regiao];
       if (nivel === "remover" || series <= 0) continue;
 
-      // Quantos exercícios para cobrir `series` (cada exercício 2 a 4 séries)
-      const qtdEx = series <= 4 ? 1 : series <= 7 ? 2 : 3;
+      // Quantos exercícios para cobrir `series` (cada exercício 2 a 4 séries; até 4 exercícios se 13–16 séries numa sessão)
+      const qtdEx = Math.max(1, Math.min(4, Math.ceil(series / 4)));
       const selecionados = escolherExerciciosParaRegiao(regiao, qtdEx, catalogo, config.local, usadosNoDia, usadosNaSemana);
       if (selecionados.length === 0) continue;
 
@@ -528,8 +571,8 @@ export function gerarTreinoPersonalizado(
       });
     }
 
-    const seriesForca = exerciciosDia.filter((e) => e.regiao !== "alongamento").reduce((acc, e) => acc + e.series, 0);
-    const minutosEstimados = Math.max(15, Math.round(seriesForca * 2.4 + infoAlong.minutosPorSessao));
+    const minutosEstimados =
+      estimarDuracaoMin(exerciciosDia.map((e) => ({ series: e.series, descansoSeg: e.descanso_segundos }))) ?? 15;
 
     diasGerados.push({
       letra,

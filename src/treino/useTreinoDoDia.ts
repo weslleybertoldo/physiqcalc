@@ -21,7 +21,45 @@ import { mapaPrescricao, prescricaoDoExercicio, repsIniciais, type LinhaPrescric
 import type { Academia, DiaSlot, GrupoExercicio, GrupoTreino, OverrideInfo, SemanaConfig, SerieComMemoria } from "./tipos";
 import { calcularVolumeSemanaAtiva } from "./volumeSemanaAtiva";
 
-const LS_ACADEMIA = "physiq_academia_atual";
+export const LS_ACADEMIA_LEGADO = "physiq_academia_atual";
+export const LS_ACADEMIA_PREFIXO = "physiq_academia_atual:";
+
+export function chaveAcademiaLocal(userId: string): string {
+  return `${LS_ACADEMIA_PREFIXO}${userId}`;
+}
+
+function parseAcademia(raw: string | null): Academia | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      typeof (parsed as { id?: unknown }).id === "string" &&
+      typeof (parsed as { nome?: unknown }).nome === "string" &&
+      (parsed as { id: string }).id.trim() !== "" &&
+      (parsed as { nome: string }).nome.trim() !== ""
+    ) {
+      return { id: (parsed as { id: string }).id, nome: (parsed as { nome: string }).nome };
+    }
+  } catch {
+    /* valor corrompido */
+  }
+  return null;
+}
+
+function lerAcademiaLocal(userId: string): { academia: Academia | null; doLegado: boolean } {
+  if (!userId) return { academia: null, doLegado: false };
+  try {
+    const doUsuario = parseAcademia(localStorage.getItem(chaveAcademiaLocal(userId)));
+    if (doUsuario) return { academia: doUsuario, doLegado: false };
+    const legado = parseAcademia(localStorage.getItem(LS_ACADEMIA_LEGADO));
+    if (legado) return { academia: legado, doLegado: true };
+  } catch {
+    /* storage indisponível */
+  }
+  return { academia: null, doLegado: false };
+}
 
 type Linha = Record<string, unknown>;
 
@@ -298,23 +336,74 @@ export function useTreinoDoDia(userId: string) {
   const mapaSeries = useMemo(() => mapaSeriesPadrao(seriesPadraoRows), [seriesPadraoRows]);
   const mapaPresc = useMemo(() => mapaPrescricao(seriesPadraoRows), [seriesPadraoRows]);
 
-  // ── academias ──
-  const [academiaAtual, setAcademiaAtual] = useState<Academia | null>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(LS_ACADEMIA) || "null");
-    } catch {
-      return null;
+  // ── academias (isoladas por usuário e sempre validadas contra tb_academias do perfil atual) ──
+  const [academiaSalva, setAcademiaSalva] = useState<{ academia: Academia | null; doLegado: boolean }>(() => lerAcademiaLocal(userId));
+  const recemCriadaRef = useRef<{ userId: string; academia: Academia } | null>(null);
+
+  useEffect(() => {
+    recemCriadaRef.current = null;
+    setAcademiaSalva(lerAcademiaLocal(userId));
+  }, [userId]);
+
+  const selecionarAcademia = useCallback(
+    (a: Academia) => {
+      recemCriadaRef.current = { userId, academia: a };
+      setAcademiaSalva({ academia: a, doLegado: false });
+      try {
+        localStorage.setItem(chaveAcademiaLocal(userId), JSON.stringify(a));
+        localStorage.removeItem(LS_ACADEMIA_LEGADO);
+      } catch {
+        /* noop */
+      }
+    },
+    [userId],
+  );
+  const { data: academiasRows, isLoading: carregandoAcademias } = useQuery<Academia>(
+    "SELECT id, nome FROM tb_academias WHERE user_id = ? ORDER BY nome",
+    [userId],
+  );
+
+  // Valida que a academia guardada no localStorage realmente pertence a este usuário (evita vazar academia de outro perfil no mesmo aparelho)
+  const academiaAtual = useMemo<Academia | null>(() => {
+    const salva = academiaSalva.academia;
+    if (!salva) return null;
+    const noBanco = (academiasRows || []).find((a) => a.id === salva.id);
+    if (noBanco) return noBanco;
+    if (recemCriadaRef.current?.userId === userId && recemCriadaRef.current.academia.id === salva.id) {
+      return recemCriadaRef.current.academia;
     }
-  });
-  const selecionarAcademia = useCallback((a: Academia) => {
-    setAcademiaAtual(a);
-    try {
-      localStorage.setItem(LS_ACADEMIA, JSON.stringify(a));
-    } catch {
-      /* noop */
+    return null;
+  }, [academiaSalva.academia, academiasRows, userId]);
+
+  useEffect(() => {
+    if (carregandoAcademias || academiasRows === undefined) return;
+    const salva = academiaSalva.academia;
+    if (!salva) return;
+    const noBanco = academiasRows.find((a) => a.id === salva.id);
+    const ehRecemCriada = recemCriadaRef.current?.userId === userId && recemCriadaRef.current.academia.id === salva.id;
+    if (noBanco) {
+      if (ehRecemCriada) recemCriadaRef.current = null;
+      if (academiaSalva.doLegado) {
+        try {
+          localStorage.setItem(chaveAcademiaLocal(userId), JSON.stringify(noBanco));
+          localStorage.removeItem(LS_ACADEMIA_LEGADO);
+        } catch {
+          /* noop */
+        }
+        setAcademiaSalva({ academia: noBanco, doLegado: false });
+      }
+      return;
     }
-  }, []);
-  const { data: academiasRows } = useQuery<Academia>("SELECT id, nome FROM tb_academias WHERE user_id = ? ORDER BY nome", [userId]);
+    if (!ehRecemCriada) {
+      setAcademiaSalva({ academia: null, doLegado: false });
+      try {
+        localStorage.removeItem(chaveAcademiaLocal(userId));
+        if (academiaSalva.doLegado) localStorage.removeItem(LS_ACADEMIA_LEGADO);
+      } catch {
+        /* noop */
+      }
+    }
+  }, [carregandoAcademias, academiasRows, academiaSalva, userId]);
 
   // ── slots do dia ──
   const slotsDoDia = useCallback(

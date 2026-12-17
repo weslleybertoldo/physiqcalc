@@ -426,4 +426,41 @@ describe("botão + no topo da aba Treino (fora do menu do treino)", () => {
     expect(folha.textContent).toContain("Peitoral");
     expect(folha.textContent).toContain("14 sér.");
   });
+
+  it("mostra o tempo médio estimado (~min) no card do treino ao lado da academia", async () => {
+    comTreino();
+    abrir();
+    const duracao = await waitFor(() => {
+      const el = document.querySelector("[data-treino-duracao]");
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    // 4 séries (60s descanso) + 3 séries (45s descanso): 4*45 + 4*60 + 60 + 3*45 + 2*45 + 60 = 765s ≈ 12.75 min → arredonda para 15 min
+    expect(duracao.getAttribute("data-treino-duracao")).toBe("15");
+    expect(duracao.textContent).toContain("~15 min");
+    expect(document.querySelector("[data-treino-academia]")?.nextElementSibling).toBe(duracao);
+  });
+
+  it("não vaza academia salva no localStorage de outro perfil quando o usuário não cadastrou academia", async () => {
+    localStorage.setItem("physiq_academia_atual", JSON.stringify({ id: "ac-outro", nome: "Gaviões" }));
+    localStorage.setItem("physiq_academia_atual:u1", JSON.stringify({ id: "ac-removida", nome: "Gaviões" }));
+    comTreino();
+    h.estado.dados.academias = [];
+    abrir();
+    await waitFor(() => expect(document.querySelector("[data-treino-academia]")?.textContent).toBe("Escolher academia"));
+    expect(document.body.textContent).not.toContain("Gaviões");
+    await waitFor(() => expect(localStorage.getItem("physiq_academia_atual:u1")).toBeNull());
+  });
+
+  it("mostra a academia do próprio usuário quando cadastrada em tb_academias e migra a chave legada", async () => {
+    localStorage.setItem("physiq_academia_atual", JSON.stringify({ id: "a1", nome: "Gaviões" }));
+    comTreino();
+    h.estado.dados.academias = [{ id: "a1", nome: "Gaviões" }];
+    abrir();
+    await waitFor(() => expect(document.querySelector("[data-treino-academia]")?.textContent).toBe("Gaviões"));
+    await waitFor(() => {
+      expect(localStorage.getItem("physiq_academia_atual:u1")).toContain("Gaviões");
+      expect(localStorage.getItem("physiq_academia_atual")).toBeNull();
+    });
+  });
 });
