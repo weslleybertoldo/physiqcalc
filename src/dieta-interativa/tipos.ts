@@ -11,6 +11,8 @@ export interface PerfilNutri {
   objetivo: ObjetivoNutri;
   sexo: SexoBiologico;
   idade: number;
+  /** Data de nascimento ISO YYYY-MM-DD (editável em Perfil › Conta; quando presente, calcula a idade automaticamente). */
+  data_nascimento?: string | null;
   altura_cm: number;
   peso_atual_kg: number;
   peso_alvo_kg: number;

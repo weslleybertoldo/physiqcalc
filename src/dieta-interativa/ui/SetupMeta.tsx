@@ -83,6 +83,7 @@ export function SetupMeta({
       objetivo,
       sexo,
       idade: Math.max(16, Math.min(90, idadeEfetiva)),
+      ...(nascimentoISO || inicial?.data_nascimento ? { data_nascimento: nascimentoISO ?? inicial?.data_nascimento ?? null } : {}),
       altura_cm: Math.max(125, Math.min(225, Math.round(numSeguro(altura, 175)))),
       peso_atual_kg: Number(pAtual.toFixed(1)),
       peso_alvo_kg: Number(pAlvo.toFixed(1)),
@@ -93,7 +94,7 @@ export function SetupMeta({
       ...(inicial?.tutorial_treino_ok ? { tutorial_treino_ok: true } : {}),
       ...(inicial?.tutorial_dieta_ok ? { tutorial_dieta_ok: true } : {}),
     };
-  }, [objetivo, sexo, idade, idadeFixa, altura, pesoAtual, pesoAlvo, diasTreino, ritmo, inicial]);
+  }, [objetivo, sexo, idade, idadeFixa, nascimentoISO, altura, pesoAtual, pesoAlvo, diasTreino, ritmo, inicial]);
 
   const meta = useMemo(() => calcularMetaCientifica(rascunho), [rascunho]);
   const erroPesoMeta = useMemo(() => validarPesoMeta(rascunho), [rascunho]);

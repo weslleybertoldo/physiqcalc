@@ -417,7 +417,7 @@ export function MinhaDieta({
         <SetupMeta
           inicial={perfilTemp ?? perfilAtivo}
           objetivoSugerido={objetivoInicial}
-          dataNascimento={dataNascimento}
+          dataNascimento={perfilAtivo?.data_nascimento ?? dataNascimento}
           aoContinuar={concluirPassoMeta}
           aoSalvarSoObjetivo={perfilAtivo ? salvarSoObjetivo : undefined}
           textoBotao={perfilAtivo ? "Atualizar alimentação" : "Escolher alimentação"}
