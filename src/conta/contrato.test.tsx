@@ -7,6 +7,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-li
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
+import { ProvedorConfirmar } from "@/ui/premium/Confirmar";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { lerPedidoDeLeitura, type CatalogoLeitura } from "../../supabase-principal/functions/_shared/leitura-lote";
 import { CONSULTAS_CONTA } from "../../supabase-principal/functions/_shared/conta-leituras";
@@ -240,7 +241,7 @@ describe("hml-21a — a sessão, a senha, o push e o aceite pela conta", () => {
 describe("hml-21a — o Perfil e a Agenda do aluno (pecas/api) pela conta: a mesma assinatura e o mesmo tipo", () => {
   it("meuPerfilAluno / minhaAgenda / minhaAgendaLista: as consultas certas (o corpo passa no servidor) e o MESMO tipo de hoje", async () => {
     const valores: Record<string, unknown> = {
-      meu_perfil_aluno: { nome: "Aluna", foto_url: null, foto_propria: null, aluno_desde: "2026-01-01", objetivo: null, profissionais: [{ id: A1 }] },
+      meu_perfil_aluno: { nome: "Aluna", foto_url: null, foto_propria: null, aluno_desde: "2026-01-01", objetivo: null, nascimento: "1997-05-18", profissionais: [{ id: A1 }] },
       minha_agenda: [{ id: A2, titulo: "Consulta" }],
       minha_agenda_lista: { ok: true, total: 21, itens: [{ id: A2 }] },
     };
@@ -248,7 +249,7 @@ describe("hml-21a — o Perfil e a Agenda do aluno (pecas/api) pela conta: a mes
     h.banco = { rpc: (nome: string, args?: Record<string, unknown>) => (rpcs.push([nome, args ?? null]), { data: valores[nome], error: null }) };
     const desde = new Date("2026-07-14T03:00:00.000Z");
     const [perfil, agenda, pagina] = await Promise.all([meuPerfilAluno(), minhaAgenda(desde), minhaAgendaLista("proximas", 2)]);
-    expect(perfil).toEqual({ nome: "Aluna", foto_url: null, foto_propria: null, aluno_desde: "2026-01-01", objetivo: null, profissionais: [{ id: A1 }] });
+    expect(perfil).toEqual({ nome: "Aluna", foto_url: null, foto_propria: null, aluno_desde: "2026-01-01", objetivo: null, nascimento: "1997-05-18", profissionais: [{ id: A1 }] });
     expect(agenda).toEqual([{ id: A2, titulo: "Consulta" }]);
     expect(pagina).toEqual({ itens: [{ id: A2 }], total: 21 });
     // as 3 numa ida só (o lote da tela) com os args de hoje
@@ -333,7 +334,9 @@ describe("hml-21a — a foto do perfil pelo link que o servidor assina (foto.ts)
     return render(
       <QueryClientProvider client={qc}>
         <MemoryRouter>
-          <Conta />
+          <ProvedorConfirmar>
+            <Conta />
+          </ProvedorConfirmar>
         </MemoryRouter>
       </QueryClientProvider>,
     );
@@ -368,8 +371,9 @@ describe("hml-21a — a foto do perfil pelo link que o servidor assina (foto.ts)
     expect(salvar.caminho).toMatch(new RegExp(`^${EU}/foto-\\d+\\.png$`));
     expect(updates[1]).toEqual({ dados_profissionais: { crn: "1", foto_url: `https://api-principal.physiqcalc.com.br/storage/v1/object/public/fotos-perfil-staging/${salvar.caminho}` } });
     expect(removidos).toEqual([`${EU}/foto-1.jpg`]);
-    // tirar
+    // tirar (com dupla confirmação)
     fireEvent.click(await screen.findByText("Tirar"));
+    fireEvent.click(await screen.findByRole("button", { name: "Remover" }));
     await waitFor(() => expect(h.toast.success).toHaveBeenCalledWith("Foto removida."));
     expect(updates[2]).toEqual({ dados_profissionais: { crn: "1", foto_url: null } });
     for (const c of daConta()) passaNoServidor(c);

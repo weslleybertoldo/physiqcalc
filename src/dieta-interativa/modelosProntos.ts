@@ -45,8 +45,8 @@ const TEMPLATES: Record<ObjetivoNutri, DefinicaoModelo[]> = {
         {
           id: "cafe", nome: "Café da manhã", horario: "07:30", peso_meta: 0.22,
           itens: [
-            { alimento_id: "ovo-inteiro", gramas: 100, papel: "gordura" },
-            { alimento_id: "clara-ovo", gramas: 60, papel: "proteina" },
+            { alimento_id: "ovo-inteiro", gramas: 150, papel: "gordura" },
+            { alimento_id: "leite-desnatado", gramas: 200, papel: "proteina" },
             { alimento_id: "pao-frances", gramas: 50, papel: "carbo" },
             { alimento_id: "banana", gramas: 90, papel: "carbo" },
           ],
@@ -326,16 +326,16 @@ const TEMPLATES: Record<ObjetivoNutri, DefinicaoModelo[]> = {
     {
       nivel: "simples",
       titulo: "Alimentação Simples",
-      subtitulo: "Básico com proteína alta e carbo equilibrado",
+      subtitulo: "Básico do dia a dia com proteína alta e carbo equilibrado",
       destaque: "Básico",
-      resumo_alimentos: "Ovos + claras, pão, arroz, feijão, peito de frango, batata e banana.",
+      resumo_alimentos: "Ovos, leite, pão francês, arroz, feijão, peito de frango, batata, banana e salada.",
       refeicoes: [
         {
           id: "cafe", nome: "Café da manhã", horario: "07:30", peso_meta: 0.22,
           itens: [
-            { alimento_id: "ovo-inteiro", gramas: 100, papel: "gordura" },
-            { alimento_id: "clara-ovo", gramas: 90, papel: "proteina" },
-            { alimento_id: "pao-integral", gramas: 50, papel: "carbo" },
+            { alimento_id: "ovo-inteiro", gramas: 150, papel: "gordura" },
+            { alimento_id: "leite-desnatado", gramas: 200, papel: "proteina" },
+            { alimento_id: "pao-frances", gramas: 50, papel: "carbo" },
             { alimento_id: "banana", gramas: 90, papel: "carbo" },
           ],
         },
@@ -352,8 +352,8 @@ const TEMPLATES: Record<ObjetivoNutri, DefinicaoModelo[]> = {
         {
           id: "lanche", nome: "Lanche da tarde", horario: "16:30", peso_meta: 0.18,
           itens: [
-            { alimento_id: "pao-integral", gramas: 50, papel: "carbo" },
-            { alimento_id: "atum-agua", gramas: 100, papel: "proteina" },
+            { alimento_id: "pao-frances", gramas: 50, papel: "carbo" },
+            { alimento_id: "peito-frango", gramas: 100, papel: "proteina" },
             { alimento_id: "maca", gramas: 130, papel: "fixo" },
           ],
         },
@@ -496,7 +496,7 @@ const TEMPLATES: Record<ObjetivoNutri, DefinicaoModelo[]> = {
         {
           id: "lanche", nome: "Lanche da tarde", horario: "16:30", peso_meta: 0.19,
           itens: [
-            { alimento_id: "pao-integral", gramas: 50, papel: "carbo" },
+            { alimento_id: "pao-frances", gramas: 50, papel: "carbo" },
             { alimento_id: "queijo-minas", gramas: 40, papel: "gordura" },
             { alimento_id: "peito-frango", gramas: 80, papel: "proteina" },
             { alimento_id: "maca", gramas: 130, papel: "fixo" },

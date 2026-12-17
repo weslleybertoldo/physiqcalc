@@ -161,6 +161,15 @@ export function useSono(diasHistorico = 30) {
     return r.conectado;
   }, [sincronizarRelogioAgora]);
 
+  const abrirConfiguracoesRelogio = useCallback(async () => {
+    setAvisoHC(null);
+    const ok = await abrirConfiguracoesHealthConnect();
+    if (!ok) {
+      setAvisoHC("Não deu para abrir direto. No celular, vá em Configurações › Privacidade › Conexão Saúde (Health Connect).");
+    }
+    return ok;
+  }, []);
+
   const registroHoje = useMemo(
     () => registros.find((r) => r.data_noite === hoje) ?? null,
     [registros, hoje],
@@ -189,6 +198,6 @@ export function useSono(diasHistorico = 30) {
     excluirRegistro,
     conectarRelogio,
     sincronizarRelogioAgora,
-    abrirConfiguracoesRelogio: abrirConfiguracoesHealthConnect,
+    abrirConfiguracoesRelogio,
   };
 }

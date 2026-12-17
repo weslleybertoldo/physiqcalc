@@ -2,7 +2,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, BookmarkCheck, CalendarClock, Check, ChefHat, Cloud, CloudOff, Layers, Plus, RefreshCw, Settings2, Utensils } from "lucide-react";
 import { toast } from "sonner";
+import { meuPerfilAluno } from "@/app-aluno/perfil/pecas/api";
 import { mudarObjetivo } from "@/app-aluno/sozinho/api";
+import { lerNascimentoLocal, normalizarNascimentoISO, salvarNascimentoLocal } from "@/lib/nascimento";
 import { novoId } from "@/lib/novoId";
 import { PratosProntos } from "@/nutricao/app/ui/PratosProntos";
 import { Botao } from "@/ui/premium/Botao";
@@ -52,6 +54,7 @@ export function MinhaDieta({
   const [perfilTemp, setPerfilTemp] = useState<PerfilNutri | null>(estado.perfil);
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [statusNuvem, setStatusNuvem] = useState<StatusNuvem>("carregando");
+  const [dataNascimento, setDataNascimento] = useState<string | null>(() => lerNascimentoLocal(userId));
 
   const estadoRef = useRef(estado);
   estadoRef.current = estado;
@@ -100,6 +103,19 @@ export function MinhaDieta({
     setEstado(localInicial);
     setSetup(localInicial.perfil ? "nenhum" : "meta");
     setPerfilTemp(localInicial.perfil);
+    setDataNascimento(lerNascimentoLocal(userId));
+
+    // Busca data de nascimento em paralelo sem bloquear a sincronização da dieta
+    void meuPerfilAluno()
+      .then((perfilSrv) => {
+        if (cancelado || !montadoRef.current) return;
+        const nascSrv = normalizarNascimentoISO(perfilSrv?.nascimento);
+        if (nascSrv) {
+          salvarNascimentoLocal(userId, nascSrv);
+          setDataNascimento(nascSrv);
+        }
+      })
+      .catch(() => undefined);
 
     void (async () => {
       const r = await lerDietaInterativaNuvem();
@@ -401,6 +417,7 @@ export function MinhaDieta({
         <SetupMeta
           inicial={perfilTemp ?? perfilAtivo}
           objetivoSugerido={objetivoInicial}
+          dataNascimento={dataNascimento}
           aoContinuar={concluirPassoMeta}
           aoSalvarSoObjetivo={perfilAtivo ? salvarSoObjetivo : undefined}
           textoBotao={perfilAtivo ? "Atualizar alimentação" : "Escolher alimentação"}

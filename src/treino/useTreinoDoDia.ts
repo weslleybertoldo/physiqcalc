@@ -19,6 +19,7 @@ import { DIAS_SEMANA, chaveData, datasDaSemana, inicioDoMes } from "./datas";
 import { ehPorTempo } from "./porTempo";
 import { mapaPrescricao, prescricaoDoExercicio, repsIniciais, type LinhaPrescricao } from "./prescricao";
 import type { Academia, DiaSlot, GrupoExercicio, GrupoTreino, OverrideInfo, SemanaConfig, SerieComMemoria } from "./tipos";
+import { calcularVolumeSemanaAtiva } from "./volumeSemanaAtiva";
 
 const LS_ACADEMIA = "physiq_academia_atual";
 
@@ -778,6 +779,11 @@ export function useTreinoDoDia(userId: string) {
     return nomes.length ? nomes.join(" + ") : null;
   }, [slotsDoDia, hoje]);
 
+  const volumeSemanal = useMemo(
+    () => calcularVolumeSemanaAtiva(datas.map((d) => slotsDoDia(d)), mapaSeries, seriesPadraoAluno),
+    [datas, slotsDoDia, mapaSeries, seriesPadraoAluno],
+  );
+
   return {
     hoje,
     hojeChave,
@@ -817,6 +823,7 @@ export function useTreinoDoDia(userId: string) {
     alterarTreinoDoDia,
     removerTreinoDoDia,
     nomeTreinoHoje,
+    volumeSemanal,
     /** as leituras locais já responderam (o 1º sync do aparelho é à parte: `useStatus().hasSynced`) */
     carregado: !carregandoPerfil && !carregandoGrupos,
   };

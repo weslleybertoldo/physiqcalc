@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { usePowerSync, useStatus } from "@powersync/react";
-import { CalendarDays, LayoutDashboard, Plus } from "lucide-react";
+import { BarChart3, CalendarDays, LayoutDashboard, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import { buildTreinoResumo, type TreinoResumo } from "@/lib/treinoResumo";
@@ -35,6 +35,7 @@ import { SheetAcademia } from "@/treino/ui/SheetAcademia";
 import { SheetAlterarTreino } from "@/treino/ui/SheetAlterarTreino";
 import { SheetCompartilhar } from "@/treino/ui/SheetCompartilhar";
 import { SheetMeuTreino } from "@/treino/ui/SheetMeuTreino";
+import { SheetVolumeSemanal } from "@/treino/ui/SheetVolumeSemanal";
 import { TreinoDoSlot } from "@/treino/ui/TreinoDoSlot";
 
 interface Descanso {
@@ -85,6 +86,7 @@ function TreinoAberto({ userId }: { userId: string }) {
   const [alterar, setAlterar] = useState<{ modo: "trocar" | "adicionar"; slot_idx: number } | null>(null);
   const [montar, setMontar] = useState(false);
   const [academiaAberta, setAcademiaAberta] = useState(false);
+  const [volumeAberto, setVolumeAberto] = useState(false);
   const [folhaCronometro, setFolhaCronometro] = useState(false);
   const [compartilhar, setCompartilhar] = useState<TreinoResumo | null>(null);
 
@@ -262,6 +264,12 @@ function TreinoAberto({ userId }: { userId: string }) {
           {profissional && <BotaoIcone icone={LayoutDashboard} rotulo="Painel" onClick={abrirPainel} data-treino-painel />}
           <BotaoFalarComIa origem="treino" />
           <BotaoIcone
+            icone={BarChart3}
+            rotulo="Volume semanal científico"
+            onClick={() => setVolumeAberto(true)}
+            data-treino-volume
+          />
+          <BotaoIcone
             icone={Plus}
             rotulo="Adicionar treino neste dia"
             onClick={() => setAlterar({ modo: "adicionar", slot_idx: -1 })}
@@ -363,6 +371,19 @@ function TreinoAberto({ userId }: { userId: string }) {
         aoTrocar={t.trocarAcademia}
         aoSalvar={(a) => t.salvarPesosNaAcademia(a)}
         aoCriada={t.selecionarAcademia}
+      />
+      <SheetVolumeSemanal
+        aberto={volumeAberto}
+        aoMudar={setVolumeAberto}
+        volume={t.volumeSemanal}
+        aoPersonalizar={
+          podeTreinoPronto
+            ? () => {
+                setVolumeAberto(false);
+                navigate("/perfil/personalizar-treino");
+              }
+            : undefined
+        }
       />
 
       <FolhaCronometro

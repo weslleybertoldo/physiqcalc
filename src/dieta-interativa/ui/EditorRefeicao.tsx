@@ -4,6 +4,7 @@ import { ArrowRightLeft, Minus, Plus, Search, Trash2 } from "lucide-react";
 import { Botao } from "@/ui/premium/Botao";
 import { Chip, type TomChip } from "@/ui/premium/Chip";
 import { PainelDeslizante } from "@/ui/premium/Sheet";
+import { useConfirmar } from "@/ui/premium/useConfirmar";
 import {
   buscarAlimentosBase,
   CATEGORIAS_ALIMENTO,
@@ -44,6 +45,7 @@ export function EditorRefeicao({
   aoCriarAlimentoProprio: (alimento: Omit<AlimentoBase, "id" | "proprio">) => AlimentoBase;
   aoExcluirRefeicao?: (refId: string) => void;
 }) {
+  const confirmar = useConfirmar();
   const [termo, setTermo] = useState("");
   const [categoria, setCategoria] = useState<CategoriaAlimento | "todos">("todos");
   const [criando, setCriando] = useState(false);
@@ -112,7 +114,16 @@ export function EditorRefeicao({
                     key={it.id}
                     item={it}
                     aoMudarGramas={(g) => aoMudarGramas(refeicao.id, it.id, g)}
-                    aoRemover={() => aoRemoverItem(refeicao.id, it.id)}
+                    aoRemover={() => {
+                      void confirmar({
+                        titulo: "Remover alimento?",
+                        descricao: `Tem certeza que deseja remover "${it.nome}" (${it.gramas}g) de ${refeicao.nome}?`,
+                        rotuloConfirmar: "Remover",
+                        perigo: true,
+                      }).then((sim) => {
+                        if (sim) aoRemoverItem(refeicao.id, it.id);
+                      });
+                    }}
                     aoTrocar={(alvo) => aoTrocarItem(refeicao.id, it.id, alvo, it.gramas)}
                   />
                 ))}
@@ -220,9 +231,19 @@ export function EditorRefeicao({
               <button
                 type="button"
                 onClick={() => {
-                  aoExcluirRefeicao(refeicao.id);
-                  aoFechar();
+                  void confirmar({
+                    titulo: "Apagar refeição?",
+                    descricao: `Tem certeza que deseja apagar "${refeicao.nome}" de hoje?`,
+                    rotuloConfirmar: "Apagar",
+                    perigo: true,
+                  }).then((sim) => {
+                    if (sim) {
+                      aoExcluirRefeicao(refeicao.id);
+                      aoFechar();
+                    }
+                  });
                 }}
+                data-editor-apagar-refeicao
                 className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-rosa-3"
               >
                 <Trash2 aria-hidden className="h-3.5 w-3.5" /> Apagar esta refeição

@@ -1,6 +1,7 @@
 // Physiq — Fase 1: Passo 1 da Dieta Interativa — perfil pessoal + objetivo + cálculo científico em tempo real.
 import { useMemo, useState } from "react";
-import { AlertTriangle, ArrowRight, Calculator, CalendarClock, Droplets, Flame, Target } from "lucide-react";
+import { AlertTriangle, ArrowRight, Calculator, CalendarClock, Droplets, Flame, Lock, Target } from "lucide-react";
+import { calcularIdadeNascimento, formatarNascimentoBR, normalizarNascimentoISO } from "@/lib/nascimento";
 import { Botao } from "@/ui/premium/Botao";
 import { Cartao } from "@/ui/premium/Cartao";
 import { Chip } from "@/ui/premium/Chip";
@@ -17,6 +18,7 @@ function numSeguro(valor: string, padrao: number): number {
 export function SetupMeta({
   inicial,
   objetivoSugerido,
+  dataNascimento,
   aoContinuar,
   aoSalvarSoObjetivo,
   aoCancelar,
@@ -29,6 +31,7 @@ export function SetupMeta({
 }: {
   inicial: PerfilNutri | null;
   objetivoSugerido?: ObjetivoNutri | null;
+  dataNascimento?: string | null;
   aoContinuar: (perfil: PerfilNutri) => void;
   aoSalvarSoObjetivo?: (perfil: PerfilNutri) => void;
   aoCancelar?: () => void;
@@ -39,6 +42,9 @@ export function SetupMeta({
   textoBotaoSecundario?: string;
   salvando?: boolean;
 }) {
+  const nascimentoISO = normalizarNascimentoISO(dataNascimento);
+  const nascimentoBR = formatarNascimentoBR(nascimentoISO);
+  const idadeFixa = calcularIdadeNascimento(nascimentoISO);
   const objetivoInicial = inicial?.objetivo ?? objetivoSugerido ?? "emagrecer";
   const pesoInicial = inicial?.peso_atual_kg ?? 80;
   const pesoAlvoPadrao =
@@ -47,7 +53,7 @@ export function SetupMeta({
 
   const [objetivo, setObjetivo] = useState<ObjetivoNutri>(objetivoInicial);
   const [sexo, setSexo] = useState<SexoBiologico>(inicial?.sexo ?? "masculino");
-  const [idade, setIdade] = useState(String(inicial?.idade ?? 28));
+  const [idade, setIdade] = useState(String(idadeFixa ?? inicial?.idade ?? 28));
   const [altura, setAltura] = useState(String(inicial?.altura_cm ?? 175));
   const [pesoAtual, setPesoAtual] = useState(String(pesoInicial));
   const [pesoAlvo, setPesoAlvo] = useState(String(pesoAlvoPadrao));
@@ -72,10 +78,11 @@ export function SetupMeta({
     const pAlvoBruto = numSeguro(pesoAlvo, pAtual);
     const pAlvo = objetivo === "manter" || objetivo === "recomposicao" ? pAtual : Math.max(35, Math.min(250, pAlvoBruto));
     const hoje = hojeLocalISO();
+    const idadeEfetiva = idadeFixa !== null ? idadeFixa : Math.round(numSeguro(idade, 28));
     return {
       objetivo,
       sexo,
-      idade: Math.max(16, Math.min(90, Math.round(numSeguro(idade, 28)))),
+      idade: Math.max(16, Math.min(90, idadeEfetiva)),
       altura_cm: Math.max(125, Math.min(225, Math.round(numSeguro(altura, 175)))),
       peso_atual_kg: Number(pAtual.toFixed(1)),
       peso_alvo_kg: Number(pAlvo.toFixed(1)),
@@ -86,7 +93,7 @@ export function SetupMeta({
       ...(inicial?.tutorial_treino_ok ? { tutorial_treino_ok: true } : {}),
       ...(inicial?.tutorial_dieta_ok ? { tutorial_dieta_ok: true } : {}),
     };
-  }, [objetivo, sexo, idade, altura, pesoAtual, pesoAlvo, diasTreino, ritmo, inicial]);
+  }, [objetivo, sexo, idade, idadeFixa, altura, pesoAtual, pesoAlvo, diasTreino, ritmo, inicial]);
 
   const meta = useMemo(() => calcularMetaCientifica(rascunho), [rascunho]);
   const erroPesoMeta = useMemo(() => validarPesoMeta(rascunho), [rascunho]);
@@ -150,7 +157,21 @@ export function SetupMeta({
         </div>
 
         <div className="grid grid-cols-2 gap-2.5">
-          <CampoNumero rotulo="Idade (anos)" valor={idade} aoMudar={setIdade} min={16} max={90} dataTest="setup-idade" />
+          {nascimentoBR && idadeFixa !== null ? (
+            <div
+              className="flex flex-col justify-center rounded-xl border border-linha bg-superficie/70 px-3 py-2 opacity-90"
+              data-campo="setup-idade-bloqueada"
+              aria-label={`Data de nascimento ${nascimentoBR}, ${idadeFixa} anos, campo bloqueado`}
+            >
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-texto-3">
+                <Lock aria-hidden className="h-3 w-3" /> Nascimento
+              </span>
+              <b className="mt-0.5 text-[13.5px] font-semibold tabular-nums text-texto">{nascimentoBR}</b>
+              <span className="text-[11px] font-medium text-texto-2">{idadeFixa} anos</span>
+            </div>
+          ) : (
+            <CampoNumero rotulo="Idade (anos)" valor={idade} aoMudar={setIdade} min={16} max={90} dataTest="setup-idade" />
+          )}
           <CampoNumero rotulo="Altura (cm)" valor={altura} aoMudar={setAltura} min={125} max={225} dataTest="setup-altura" />
           <CampoNumero rotulo="Peso atual (kg)" valor={pesoAtual} aoMudar={setPesoAtual} min={35} max={250} passo="0.1" dataTest="setup-peso-atual" />
           {pedePesoAlvo ? (

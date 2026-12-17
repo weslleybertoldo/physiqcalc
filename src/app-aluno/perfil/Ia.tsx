@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -10,19 +10,27 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { CLASSE_PAGINA_APP } from "@/app-aluno/perfil/pecas/TopoItem";
-import { perguntarPhysiqIa } from "@/ia/api";
+import {
+  assinarChatIa,
+  enviarPerguntaChatIa,
+  limparChatIa,
+  marcarTrocaAplicadaChatIa,
+  obterEstadoChatIa,
+} from "@/ia/chatStore";
 import { aplicarTrocaNaDietaDeHoje, formatarMinutosSono } from "@/ia/regras";
-import type { MensagemChatIa, TrocaSugerida } from "@/ia/tipos";
+import type { TrocaSugerida } from "@/ia/tipos";
 import { usePhysiqIa } from "@/ia/usePhysiqIa";
 import { useSnapshotIa } from "@/ia/useSnapshotIa";
 import { Botao } from "@/ui/premium/Botao";
 import { Cartao } from "@/ui/premium/Cartao";
 import { Chip } from "@/ui/premium/Chip";
 import { PainelDeslizante } from "@/ui/premium/Sheet";
+import { useConfirmar } from "@/ui/premium/useConfirmar";
 
 const PERGUNTA_PERSONAL =
   "Faça uma análise completa de personal trainer com meus dados reais: 1) Onde estou acertando, 2) Onde estou errando (treinos pulados, volume semanal por músculo, cargas estagnadas, medidas/peso, dieta e sono) e 3) Os 2 ajustes mais importantes para esta semana.";
@@ -44,15 +52,26 @@ const ATALHOS = [
 export default function Ia() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const { uid, elegivelPlano, estado, carregando, confirmarOptIn, recarregar } = usePhysiqIa();
+  const confirmar = useConfirmar();
+  const { uid, elegivelPlano, estado, carregando, confirmarOptIn } = usePhysiqIa();
 
-  const [mensagens, setMensagens] = useState<MensagemChatIa[]>([]);
+  const [chat, setChat] = useState(() => obterEstadoChatIa(uid));
   const [texto, setTexto] = useState("");
-  const [enviando, setEnviando] = useState(false);
   const [aceitando, setAceitando] = useState(false);
-  const [erroEnvio, setErroEnvio] = useState<string | null>(null);
   const [trocaConfirmar, setTrocaConfirmar] = useState<{ msgId: string; troca: TrocaSugerida } | null>(null);
   const fimRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setChat(obterEstadoChatIa(uid));
+    return assinarChatIa(uid, (novo) => {
+      setChat(novo);
+      setTimeout(() => fimRef.current?.scrollIntoView({ behavior: "smooth" }), 60);
+    });
+  }, [uid]);
+
+  const mensagens = chat.mensagens;
+  const enviando = chat.enviando;
+  const erroEnvio = chat.erro;
 
   const avaliacaoAnterior = estado?.avaliacoes?.[0] ?? null;
   const snapshot = useSnapshotIa(uid, estado?.ciclo ?? null, avaliacaoAnterior);
@@ -63,53 +82,28 @@ export default function Ia() {
 
   const enviar = async (perguntaForcada?: string) => {
     const q = (perguntaForcada ?? texto).trim();
-    if (!q || enviando || !snapshot) return;
-    setErroEnvio(null);
-    const msgAluno: MensagemChatIa = {
-      id: `a-${Date.now()}`,
-      papel: "aluno",
-      texto: q,
-      criado_em: new Date().toISOString(),
-    };
-    const historico = [...mensagens, msgAluno];
-    setMensagens(historico);
+    if (!q || enviando || !snapshot || !uid) return;
     if (!perguntaForcada) setTexto("");
-    setEnviando(true);
     setTimeout(() => fimRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
+    await enviarPerguntaChatIa(uid, q, snapshot);
+  };
 
-    try {
-      const r = await perguntarPhysiqIa(
-        q,
-        snapshot,
-        historico.map((m) => ({ papel: m.papel, texto: m.texto })),
-      );
-      const msgIa: MensagemChatIa = {
-        id: `i-${Date.now()}`,
-        papel: "ia",
-        titulo: r.titulo,
-        texto: r.resposta,
-        troca_sugerida: r.troca_sugerida ?? null,
-        referencias: r.referencias ?? [],
-        provedor: r.provedor,
-        criado_em: new Date().toISOString(),
-      };
-      setMensagens((prev) => [...prev, msgIa]);
-      void recarregar();
-      setTimeout(() => fimRef.current?.scrollIntoView({ behavior: "smooth" }), 80);
-    } catch (e) {
-      setErroEnvio(e instanceof Error ? e.message : "Não foi possível responder agora.");
-    } finally {
-      setEnviando(false);
-    }
+  const encerrarConversa = async () => {
+    if (!uid || mensagens.length === 0 || enviando) return;
+    const sim = await confirmar({
+      titulo: "Encerrar conversa?",
+      descricao: "Tem certeza que deseja encerrar esta conversa da Physiq IA? Sem encerrar, ela fica salva por 24 horas de inatividade.",
+      rotuloConfirmar: "Encerrar",
+      perigo: true,
+    });
+    if (sim) limparChatIa(uid);
   };
 
   const confirmarTroca = () => {
     if (!trocaConfirmar || !uid) return;
     const res = aplicarTrocaNaDietaDeHoje(uid, trocaConfirmar.troca);
     if (res.ok) {
-      setMensagens((prev) =>
-        prev.map((m) => (m.id === trocaConfirmar.msgId ? { ...m, troca_aplicada: true } : m)),
-      );
+      marcarTrocaAplicadaChatIa(uid, trocaConfirmar.msgId);
       toast.success(res.mensagem);
     } else {
       toast.error(res.mensagem);
@@ -148,9 +142,24 @@ export default function Ia() {
             <p className="truncate text-[11.5px] text-texto-2">Usa seus dados reais · últimos 14 dias</p>
           </div>
         </div>
-        <Chip tom={elegivelPlano ? "n" : "g"} data-ia-plano-chip>
-          {elegivelPlano ? "ATIVO" : "PLANO PRO"}
-        </Chip>
+        <div className="flex flex-none items-center gap-1.5">
+          {mensagens.length > 0 && (
+            <button
+              type="button"
+              onClick={() => void encerrarConversa()}
+              disabled={enviando}
+              aria-label="Encerrar conversa"
+              data-ia-encerrar-conversa
+              className="inline-flex h-8 items-center gap-1 rounded-full border border-rosa/35 bg-rosa/10 px-2.5 text-[11px] font-semibold text-rosa-3 transition-colors hover:bg-rosa/20 disabled:opacity-45"
+            >
+              <Trash2 className="h-3 w-3" aria-hidden />
+              <span>Encerrar</span>
+            </button>
+          )}
+          <Chip tom={elegivelPlano ? "n" : "g"} data-ia-plano-chip>
+            {elegivelPlano ? "ATIVO" : "PLANO PRO"}
+          </Chip>
+        </div>
       </div>
 
       {/* Pílulas de contexto real */}
