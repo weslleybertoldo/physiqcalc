@@ -139,11 +139,12 @@ export async function lerSonoDoHealthConnect(dias = 14): Promise<ItemSyncHealthC
   }
 }
 
-export async function abrirConfiguracoesHealthConnect(): Promise<void> {
-  if (!ehAndroidNativo()) return;
+export async function abrirConfiguracoesHealthConnect(): Promise<boolean> {
+  if (!ehAndroidNativo()) return false;
   try {
-    await HealthConnectNativo.abrirConfiguracoes();
+    const r = await HealthConnectNativo.abrirConfiguracoes();
+    return Boolean(r?.ok);
   } catch {
-    // silencioso
+    return false;
   }
 }

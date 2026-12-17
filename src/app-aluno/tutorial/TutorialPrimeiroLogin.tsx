@@ -43,6 +43,7 @@ export interface TutorialPrimeiroLoginProps {
   /** True quando o aluno já tem alimentação montada (ex.: upgrade de só Alimentação → Treino + Alimentação). */
   jaTemDieta?: boolean;
   objetivoInicial: ObjetivoNutri | null;
+  dataNascimento?: string | null;
   etapaInicial: EtapaTutorial;
   estadoDietaInicial: EstadoDietaInterativa;
   aoFinalizar: (destino: string) => void;
@@ -59,6 +60,7 @@ export function TutorialPrimeiroLogin({
   jaTemTreino = false,
   jaTemDieta = false,
   objetivoInicial,
+  dataNascimento,
   etapaInicial,
   estadoDietaInicial,
   aoFinalizar,
@@ -322,6 +324,7 @@ export function TutorialPrimeiroLogin({
             <SetupMeta
               inicial={perfilAtual}
               objetivoSugerido={objetivoInicial}
+              dataNascimento={dataNascimento}
               titulo="Seus dados e objetivo"
               subtitulo={
                 comAlimentacao

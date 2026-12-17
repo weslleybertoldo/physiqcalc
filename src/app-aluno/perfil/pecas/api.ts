@@ -11,6 +11,7 @@
  */
 import { codigoDaLeitura, lerConta } from "@/conta/ler";
 import { principal } from "@/integrations/principal/client";
+import { normalizarNascimentoISO } from "@/lib/nascimento";
 import { deslocamento, POR_PAGINA, type Pagina } from "@/lib/paginacao";
 import { nomeDoArquivo, PALAVRA_CONFIRMACAO } from "../../../../supabase-principal/functions/_shared/conta-aluno-regras";
 import type { AgendamentoAluno, PapelProfissional } from "./regras";
@@ -38,6 +39,7 @@ export interface PerfilAluno {
   foto_propria: string | null;
   aluno_desde: string | null;
   objetivo: string | null;
+  nascimento: string | null;
   profissionais: ProfissionalDoAluno[];
 }
 
@@ -92,6 +94,7 @@ export async function meuPerfilAluno(): Promise<PerfilAluno> {
     foto_propria: d.foto_propria ?? null,
     aluno_desde: d.aluno_desde ?? null,
     objetivo: d.objetivo ?? null,
+    nascimento: normalizarNascimentoISO(d.nascimento),
     profissionais: Array.isArray(d.profissionais) ? (d.profissionais as ProfissionalDoAluno[]) : [],
   };
 }

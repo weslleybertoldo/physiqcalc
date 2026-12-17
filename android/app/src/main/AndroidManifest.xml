@@ -116,6 +116,12 @@
         <intent>
             <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
         </intent>
+        <intent>
+            <action android:name="android.health.connect.action.HEALTH_CONNECT_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="androidx.health.ACTION_HEALTH_CONNECT_SETTINGS" />
+        </intent>
     </queries>
     <!-- restaurar-login: o androidx.credentials 1.6.0 puxa o androidx.biometric 1.1.0, que declara estas 2 permissões. O Physiq não usa
          biometria (a chave de volta nunca pede a verificação da pessoa: UV = 0, medido na fase 0) — saem do app (o mínimo necessário). -->

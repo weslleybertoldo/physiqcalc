@@ -411,4 +411,19 @@ describe("botão + no topo da aba Treino (fora do menu do treino)", () => {
       ),
     );
   });
+
+  it("botão Volume semanal científico ao lado da IA abre a folha com as séries da semana", async () => {
+    comTreino();
+    abrir();
+    const botaoVol = await screen.findByRole("button", { name: "Volume semanal científico" });
+    fireEvent.click(botaoVol);
+    const folha = await waitFor(() => {
+      const el = document.querySelector("[data-sheet-volume-semanal]");
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    // QUI + SEX têm g1 (4 + 3 = 7 séries de Peitoral por dia → 14 sér. na semana)
+    expect(folha.textContent).toContain("Peitoral");
+    expect(folha.textContent).toContain("14 sér.");
+  });
 });

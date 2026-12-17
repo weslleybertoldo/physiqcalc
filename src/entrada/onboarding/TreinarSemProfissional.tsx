@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Dumbbell } from "lucide-react";
 import { dataBR } from "@/financeiro/regras";
 import { ehLoja } from "@/lib/distribuicao";
+import { salvarNascimentoLocal } from "@/lib/nascimento";
 import { useSessao } from "@/nucleo/sessao";
 import { buscarMeuPlano, entrarSemProfissional, ErroApp } from "@/app-aluno/sozinho/api";
 import { porMes } from "@/app-aluno/sozinho/playRegras";
@@ -38,7 +39,7 @@ const CampoNascimento = lazy(() => import("@/publico/legal/aceite/CampoNasciment
 export default function TreinarSemProfissional() {
   const navigate = useNavigate();
   const online = useOnline();
-  const { recarregarSituacao } = useSessao();
+  const { usuario, recarregarSituacao } = useSessao();
   const [aberto, setAberto] = useState(false);
   const [objetivo, setObjetivo] = useState<Objetivo | null>(null);
   const [plano, setPlano] = useState<string | null>(null);
@@ -81,6 +82,7 @@ export default function TreinarSemProfissional() {
     setEnviando(true);
     try {
       const r = await entrarSemProfissional(objetivo, plano, { nascimento, consentimento: consentimento.versao, origem: consentimento.origem });
+      salvarNascimentoLocal(usuario?.id, nascimento);
       setPronto(r.teste_ate);
       await recarregarSituacao();
       lembrarArea("aluno");

@@ -13,7 +13,9 @@ import { Botao } from "@/ui/premium/Botao";
 import { Cartao } from "@/ui/premium/Cartao";
 import { Chip } from "@/ui/premium/Chip";
 import { EstadoCarregando, EstadoErro } from "@/ui/premium/Estados";
+import { useConfirmar } from "@/ui/premium/useConfirmar";
 import { meuPerfilAluno } from "./pecas/api";
+import { DadosFisicosConta } from "./pecas/DadosFisicosConta";
 import { CLASSE_PAGINA_APP, TopoItem } from "./pecas/TopoItem";
 
 const NOME_MAX = 80;
@@ -40,6 +42,7 @@ function Secao({ titulo, children, marca, descricao }: { titulo: string; childre
  */
 export default function Conta() {
   const { usuario, recarregarSituacao } = useSessao();
+  const confirmar = useConfirmar();
   const qc = useQueryClient();
   const uid = usuario?.id ?? "";
   const perfil = useQuery({ queryKey: ["perfil-aluno", uid], queryFn: meuPerfilAluno, enabled: Boolean(uid), staleTime: 60_000, retry: 1, networkMode: "online" });
@@ -100,6 +103,13 @@ export default function Conta() {
   };
 
   const tirarFoto = async () => {
+    const sim = await confirmar({
+      titulo: "Remover foto de perfil?",
+      descricao: "Tem certeza que deseja remover sua foto de perfil?",
+      rotuloConfirmar: "Remover",
+      perigo: true,
+    });
+    if (!sim) return;
     setEnviandoFoto(true);
     try {
       await gravarFoto(null);
@@ -145,6 +155,11 @@ export default function Conta() {
               </Botao>
             </form>
           </Secao>
+          <DadosFisicosConta
+            uid={uid}
+            nascimentoServidor={perfil.data?.nascimento ?? null}
+            objetivoPerfil={perfil.data?.objetivo ?? null}
+          />
           <Acesso />
         </>
       )}

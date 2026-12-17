@@ -7,6 +7,7 @@ import { MolduraEntrada } from "@/entrada/pecas/Moldura";
 import { ultimoApk } from "@/lib/apkRelease";
 import { downloadAndInstall } from "@/lib/apkUpdater";
 import { avisarErro } from "@/lib/avisoDeErro";
+import { salvarNascimentoLocal } from "@/lib/nascimento";
 import { useSessao } from "@/nucleo/sessao";
 import type { LegalSituacao } from "@/nucleo/situacao";
 import { CONTATO_SUPORTE, linkDoSuporte } from "@/nucleo/suporte";
@@ -71,7 +72,7 @@ function AtualizarOApp() {
  * conta ou sai. Em todo build desde a virada (29/10/2026; a porta é carregada pelo App.tsx sob demanda).
  */
 export default function TelaDoAceite({ legal, aoAceitar }: { legal: LegalSituacao; aoAceitar: (legal: LegalSituacao | null) => void }) {
-  const { situacao, sair, recarregarSituacao } = useSessao();
+  const { usuario, situacao, sair, recarregarSituacao } = useSessao();
   const online = useOnline();
   const resumo = useMemo(() => resumoDosTermos(), []);
   const origem = useMemo(() => origemDoAceite(), []);
@@ -104,6 +105,7 @@ export default function TelaDoAceite({ legal, aoAceitar }: { legal: LegalSituaca
         nascimento: pedeNascimento ? nascimento : null,
       });
       if (r.ok) {
+        if (pedeNascimento && nascimento) salvarNascimentoLocal(usuario?.id, nascimento);
         await recarregarSituacao();
         aoAceitar(r.legal);
         return;

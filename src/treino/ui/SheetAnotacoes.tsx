@@ -4,6 +4,7 @@ import { usePowerSync } from "@powersync/react";
 import { toast } from "sonner";
 import { Botao } from "@/ui/premium/Botao";
 import { PainelDeslizante } from "@/ui/premium/Sheet";
+import { useConfirmar } from "@/ui/premium/useConfirmar";
 import { carregarAnotacao, salvarAnotacao } from "../anotacoes";
 
 /** Anotações do exercício (C68): texto livre do aluno (ex.: "cotovelos fechados", "subir o peso") — fica no aparelho e sincroniza. */
@@ -17,6 +18,7 @@ export function SheetAnotacoes({
   aoFechar: (mudou: boolean) => void;
 }) {
   const db = usePowerSync();
+  const confirmar = useConfirmar();
   const [texto, setTexto] = useState("");
   const [original, setOriginal] = useState("");
   const [carregando, setCarregando] = useState(true);
@@ -59,7 +61,25 @@ export function SheetAnotacoes({
       rodape={
         <div className="flex gap-2">
           {original && !mudou && (
-            <Botao variante="g" icone={Trash2} className="text-rosa-3" disabled={salvando} onClick={() => void gravar("")} data-anotacao-apagar>Apagar</Botao>
+            <Botao
+              variante="g"
+              icone={Trash2}
+              className="text-rosa-3"
+              disabled={salvando}
+              onClick={() => {
+                void confirmar({
+                  titulo: "Apagar anotação?",
+                  descricao: `Tem certeza que deseja apagar sua anotação de ${exercicio?.nome ?? "deste exercício"}?`,
+                  rotuloConfirmar: "Apagar",
+                  perigo: true,
+                }).then((sim) => {
+                  if (sim) void gravar("");
+                });
+              }}
+              data-anotacao-apagar
+            >
+              Apagar
+            </Botao>
           )}
           <Botao variante="w" className="flex-1" disabled={salvando || !mudou} onClick={() => void gravar(texto)} data-anotacao-salvar>
             {salvando ? "Salvando…" : "Salvar"}

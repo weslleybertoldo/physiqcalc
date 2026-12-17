@@ -3,11 +3,13 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { usePowerSync } from "@powersync/react";
+import { meuPerfilAluno } from "@/app-aluno/perfil/pecas/api";
 import { semanaDoAluno, treinoEscolhido } from "@/app-aluno/sozinho/aplicarTreino";
 import { lerDietaInterativaNuvem } from "@/dieta-interativa/nuvem";
 import { lerEstadoDieta, mesclarEstadosDieta, salvarEstadoDieta } from "@/dieta-interativa/persistencia";
 import type { EstadoDietaInterativa } from "@/dieta-interativa/tipos";
 import { useAuth } from "@/hooks/useAuth";
+import { lerNascimentoLocal, normalizarNascimentoISO, salvarNascimentoLocal } from "@/lib/nascimento";
 import { useSessao } from "@/nucleo/sessao";
 import { matriculaDoApp } from "@/nucleo/situacao";
 import { EstadoCarregando } from "@/ui/premium/Estados";
@@ -50,11 +52,31 @@ export default function GateTutorialInterno({
   const chaveContexto = `${principalUserId}|${comTreino ? 1 : 0}|${comAlimentacao ? 1 : 0}`;
   const [contextoVerificado, setContextoVerificado] = useState(chaveContexto);
   const [resolvido, setResolvido] = useState<EstadoResolvido | null>(null);
+  const [dataNascimento, setDataNascimento] = useState<string | null>(() => lerNascimentoLocal(principalUserId));
 
   if (chaveContexto !== contextoVerificado) {
     setContextoVerificado(chaveContexto);
     setResolvido(null);
   }
+
+  // Busca data de nascimento já cadastrada em paralelo, sem bloquear a abertura do tutorial
+  useEffect(() => {
+    let cancelado = false;
+    setDataNascimento(lerNascimentoLocal(principalUserId));
+    void meuPerfilAluno()
+      .then((perfilAluno) => {
+        if (cancelado) return;
+        const nascSrv = normalizarNascimentoISO(perfilAluno?.nascimento);
+        if (nascSrv) {
+          salvarNascimentoLocal(principalUserId, nascSrv);
+          setDataNascimento(nascSrv);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelado = true;
+    };
+  }, [principalUserId]);
 
   const concluidoLocal = lerModulosConcluidos(principalUserId);
   const concluidoTreino = concluidoLocal.treino;
@@ -162,6 +184,7 @@ export default function GateTutorialInterno({
       jaTemTreino={resolvido.temTreino}
       jaTemDieta={resolvido.temDieta}
       objetivoInicial={objetivoInicial}
+      dataNascimento={dataNascimento}
       etapaInicial={resolvido.decisao}
       estadoDietaInicial={resolvido.estadoDieta}
       aoFinalizar={(destino) => {

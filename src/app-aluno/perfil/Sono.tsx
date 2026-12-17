@@ -28,6 +28,7 @@ import { useSono } from "@/sono/useSono";
 import { Botao } from "@/ui/premium/Botao";
 import { Cartao } from "@/ui/premium/Cartao";
 import { Chip } from "@/ui/premium/Chip";
+import { useConfirmar } from "@/ui/premium/useConfirmar";
 
 const QUALIDADES: readonly (1 | 2 | 3 | 4 | 5)[] = [1, 2, 3, 4, 5];
 
@@ -54,6 +55,7 @@ export default function Sono() {
     abrirConfiguracoesRelogio,
   } = useSono(30);
 
+  const confirmar = useConfirmar();
   const ultimas7Datas = useMemo(() => {
     const arr: string[] = [];
     for (let i = 0; i < 7; i++) arr.push(deslocarData(hoje, -i));
@@ -286,8 +288,14 @@ export default function Sono() {
         </div>
 
         <p className="text-[12.5px] leading-relaxed text-texto-2">
-          Compatível com <strong>Samsung Watch / Samsung Health, Wear OS, Garmin, Fitbit, Mi Band / Zepp e Google Fit</strong> — basta seu relógio enviar os dados para o Google Health Connect no celular.
+          Compatível com <strong>Samsung Health, Wear OS, Garmin, Fitbit, Mi Fitness / Zepp e Google Fit</strong>.
         </p>
+
+        <ol className="flex flex-col gap-1 rounded-[13px] border border-linha bg-superficie/45 px-3 py-2.5 text-[11.5px] leading-relaxed text-texto-2" data-hc-passos>
+          <li><strong className="text-texto">1.</strong> Conecte seu relógio no app dele (ex.: Zepp, Samsung Health, Mi Fitness).</li>
+          <li><strong className="text-texto">2.</strong> Dentro desse app, ative o envio para o <strong>Health Connect / Conexão Saúde</strong>.</li>
+          <li><strong className="text-texto">3.</strong> Volte aqui e toque em <strong>Sincronizar agora</strong>.</li>
+        </ol>
 
         <div className="flex items-start gap-2 rounded-[13px] bg-superficie/65 p-2.5 text-[11.5px] leading-relaxed text-texto-2">
           <ShieldCheck className="mt-0.5 h-4 w-4 flex-none text-verde-2" aria-hidden />
@@ -382,7 +390,16 @@ export default function Sono() {
                   <button
                     type="button"
                     aria-label={`Apagar registro de ${formatarDataCurta(r.data_noite, hoje)}`}
-                    onClick={() => void excluirRegistro(r.data_noite)}
+                    onClick={() => {
+                      void confirmar({
+                        titulo: "Excluir registro de sono?",
+                        descricao: `Tem certeza que deseja excluir o registro de ${formatarDataCurta(r.data_noite, hoje).toLowerCase()} (${formatarDuracaoSono(r.minutos_dormidos)})?`,
+                        rotuloConfirmar: "Excluir",
+                        perigo: true,
+                      }).then((sim) => {
+                        if (sim) void excluirRegistro(r.data_noite);
+                      });
+                    }}
                     data-sono-excluir={r.data_noite}
                     className="flex h-9 w-9 flex-none items-center justify-center rounded-[10px] text-texto-3 transition-colors hover:bg-superficie hover:text-rosa-3"
                   >

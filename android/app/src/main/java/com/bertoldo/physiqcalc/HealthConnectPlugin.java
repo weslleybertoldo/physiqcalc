@@ -290,21 +290,36 @@ public class HealthConnectPlugin extends Plugin {
             int status = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? HealthConnectClient.getSdkStatus(ctx, HC_PACKAGE)
                 : HealthConnectClient.SDK_UNAVAILABLE;
-            Intent intent;
             if (status == HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED) {
-                intent = new Intent(
+                Intent market = new Intent(
                     Intent.ACTION_VIEW,
                     Uri.parse("market://details?id=" + HC_PACKAGE + "&url=healthconnect%3A%2F%2Fonboarding")
                 );
-            } else {
-                intent = new Intent("android.health.connect.action.HEALTH_CONNECT_SETTINGS");
-                if (intent.resolveActivity(ctx.getPackageManager()) == null) {
-                    intent = new Intent("androidx.health.ACTION_HEALTH_CONNECT_SETTINGS");
+                market.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(market);
+                r.put("ok", true);
+                call.resolve(r);
+                return;
+            }
+            // No Android 14+ (e em MIUI/HyperOS) resolveActivity pode retornar null mesmo com a tela disponível:
+            // tentamos abrir diretamente em cascata antes de cair nas configurações do próprio app.
+            Intent[] tentativas = new Intent[] {
+                new Intent("android.health.connect.action.HEALTH_CONNECT_SETTINGS"),
+                new Intent("androidx.health.ACTION_HEALTH_CONNECT_SETTINGS"),
+                new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", ctx.getPackageName(), null)),
+            };
+            boolean abriu = false;
+            for (Intent intent : tentativas) {
+                try {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    ctx.startActivity(intent);
+                    abriu = true;
+                    break;
+                } catch (Throwable ignored) {
+                    // tenta o próximo fallback
                 }
             }
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            ctx.startActivity(intent);
-            r.put("ok", true);
+            r.put("ok", abriu);
         } catch (Throwable t) {
             r.put("ok", false);
         }
