@@ -510,9 +510,10 @@ export function SessaoProvider({ children }: { children: ReactNode }) {
       localStorage.removeItem("physiq_offline_pending");
       localStorage.removeItem("physiq_offline_cache");
       localStorage.removeItem("physiq_mp_status_cache"); // status leve da mensalidade (é por usuário)
+      localStorage.removeItem("physiq_academia_atual"); // academia selecionada (chave legada + chaves por usuário)
       for (let i = localStorage.length - 1; i >= 0; i--) {
         const k = localStorage.key(i);
-        if (k && k.startsWith(POS_LOGIN)) localStorage.removeItem(k);
+        if (k && (k.startsWith(POS_LOGIN) || k.startsWith("physiq_academia_atual:"))) localStorage.removeItem(k);
       }
     } catch {
       /* storage indisponível */

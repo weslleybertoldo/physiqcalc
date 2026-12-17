@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { planoDeEscrita } from "@/app-aluno/sozinho/regras";
+import { mapaSeriesPadrao } from "@/lib/seriesPadrao";
+import { calcularVolumeSemanaAtiva } from "../volumeSemanaAtiva";
 import { CATALOGO_FALLBACK } from "./catalogoFallback";
 import {
   CONFIG_PADRAO_PERSONALIZADOR,
@@ -145,5 +147,110 @@ describe("Personalizador científico de treino (Fase 2)", () => {
     expect(operacoes.filter((op) => op.sql.includes("INSERT INTO tb_grupos_treino_usuario"))).toHaveLength(4);
     expect(operacoes.filter((op) => op.sql.includes("INSERT INTO tb_semana_treinos"))).toHaveLength(4);
     expect(seriesAlvoRegiao("peitoral", "enfase", "avancado")).toBeGreaterThan(seriesAlvoRegiao("peitoral", "enfase", "iniciante"));
+  });
+
+  it("preserva TODAS as ênfases em superiores (peitoral, costas, ombros e braços) >= 14 sér./sem e casa com o Volume semanal científico", () => {
+    for (const duracao of [45, 60, 75] as const) {
+      for (const experiencia of ["iniciante", "intermediario", "avancado"] as const) {
+        const cfg: ConfigPersonalizador = {
+          ...CONFIG_PADRAO_PERSONALIZADOR,
+          dias: ["SEG", "TER", "QUI", "SEX"],
+          duracao,
+          experiencia,
+          regioes: {
+            ...CONFIG_PADRAO_PERSONALIZADOR.regioes,
+            peitoral: "enfase",
+            costas: "enfase",
+            ombros: "enfase",
+            biceps_triceps: "enfase",
+          },
+        };
+        const gerado = gerarTreinoPersonalizado(cfg, CATALOGO_FALLBACK);
+        for (const id of ["peitoral", "costas", "ombros", "biceps_triceps"] as const) {
+          const vol = gerado.volumes.find((v) => v.id === id)!;
+          expect(vol.seriesSemana, `${id} (dur=${duracao}, exp=${experiencia})`).toBeGreaterThanOrEqual(14);
+        }
+        // Regiões normais nunca caem para faixa leve (< 6 séries)
+        for (const id of ["quadriceps", "gluteo_posterior"] as const) {
+          const vol = gerado.volumes.find((v) => v.id === id)!;
+          expect(vol.seriesSemana, `${id} (dur=${duracao}, exp=${experiencia})`).toBeGreaterThanOrEqual(6);
+        }
+      }
+    }
+
+    // Validação ponta a ponta: volume gerado bate 100% com calcularVolumeSemanaAtiva (folha da aba Treino)
+    const gerado = gerarTreinoPersonalizado(
+      {
+        ...CONFIG_PADRAO_PERSONALIZADOR,
+        dias: ["SEG", "TER", "QUI", "SEX"],
+        duracao: 60,
+        experiencia: "intermediario",
+        regioes: {
+          ...CONFIG_PADRAO_PERSONALIZADOR.regioes,
+          peitoral: "enfase",
+          costas: "enfase",
+          ombros: "enfase",
+          biceps_triceps: "enfase",
+        },
+      },
+      CATALOGO_FALLBACK,
+    );
+    const padroes: Array<{ grupo_id: string | null; grupo_usuario_id: string | null; exercicio_id: string | null; exercicio_usuario_id: string | null; num_series: number }> = [];
+    const diasSlots = gerado.dias.map((d, idx) => {
+      const gid = `g-${idx}`;
+      for (const e of d.exercicios) {
+        padroes.push({ grupo_id: null, grupo_usuario_id: gid, exercicio_id: e.exercicio_id, exercicio_usuario_id: null, num_series: e.series });
+      }
+      return [
+        {
+          slot_idx: 0,
+          grupo: { id: gid, nome: d.nome },
+          grupoPessoal: true,
+          overrideVazio: false,
+          source: "semana" as const,
+          exercicios: d.exercicios.map((e, ordem) => ({
+            exercicio_id: e.exercicio_id,
+            ordem,
+            tb_exercicios: {
+              id: e.exercicio_id,
+              nome: e.nome,
+              grupo_muscular: e.grupo_muscular,
+              emoji: "",
+              tipo: e.tipo ?? "musculacao",
+              imagem_url: e.imagem_url ?? null,
+              subgrupo: e.subgrupo ?? null,
+              dica: null,
+            },
+          })),
+        },
+      ];
+    });
+    const resumoAtivo = calcularVolumeSemanaAtiva(diasSlots, mapaSeriesPadrao(padroes), 3);
+    for (const id of ["peitoral", "costas", "ombros", "biceps_triceps"] as const) {
+      const r = resumoAtivo.regioes.find((x) => x.id === id)!;
+      expect(r.nivel, `${id} na folha Volume semanal`).toBe("enfase");
+      expect(r.seriesSemana).toBeGreaterThanOrEqual(14);
+    }
+  });
+
+  it("nunca esmaga região Normal (ex.: ombros) para 4 séries quando outras regiões do mesmo dia estão em Ênfase", () => {
+    const cfg: ConfigPersonalizador = {
+      ...CONFIG_PADRAO_PERSONALIZADOR,
+      dias: ["SEG", "TER", "QUI", "SEX"],
+      duracao: 60,
+      experiencia: "intermediario",
+      regioes: {
+        ...CONFIG_PADRAO_PERSONALIZADOR.regioes,
+        peitoral: "enfase",
+        costas: "enfase",
+        biceps_triceps: "enfase",
+        ombros: "normal",
+      },
+    };
+    const gerado = gerarTreinoPersonalizado(cfg, CATALOGO_FALLBACK);
+    expect(gerado.volumes.find((v) => v.id === "peitoral")!.seriesSemana).toBeGreaterThanOrEqual(14);
+    expect(gerado.volumes.find((v) => v.id === "costas")!.seriesSemana).toBeGreaterThanOrEqual(14);
+    expect(gerado.volumes.find((v) => v.id === "biceps_triceps")!.seriesSemana).toBeGreaterThanOrEqual(14);
+    expect(gerado.volumes.find((v) => v.id === "ombros")!.seriesSemana).toBeGreaterThanOrEqual(6);
   });
 });

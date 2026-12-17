@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { CheckCircle2, ChevronDown, ListChecks, MapPin, MoreHorizontal, Play, Repeat } from "lucide-react";
+import { CheckCircle2, ChevronDown, Clock, ListChecks, MapPin, MoreHorizontal, Play, Repeat } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Chip } from "@/ui/premium/Chip";
 
@@ -16,6 +16,7 @@ export function CartaoTreino({
   series,
   feitos,
   academia,
+  duracaoMin = null,
   foto,
   concluido,
   podeComecar,
@@ -33,6 +34,8 @@ export function CartaoTreino({
   series: number;
   feitos: number;
   academia: string | null;
+  /** duração média estimada do treino em minutos (ex.: 55 → "~55 min"), mesma conta do card Início */
+  duracaoMin?: number | null;
   foto: string;
   concluido: boolean;
   podeComecar: boolean;
@@ -89,6 +92,12 @@ export function CartaoTreino({
             <MapPin aria-hidden className="h-3.5 w-3.5 flex-none" strokeWidth={1.75} />
             <span className="truncate">{academia ?? "Escolher academia"}</span>
           </button>
+          {duracaoMin != null && (
+            <span className="inline-flex items-center gap-[5px] whitespace-nowrap" data-treino-duracao={duracaoMin}>
+              <Clock aria-hidden className="h-3.5 w-3.5 flex-none" strokeWidth={1.75} />
+              ~{duracaoMin} min
+            </span>
+          )}
         </div>
         {observacao && <p className="mt-2 text-[12.5px] leading-relaxed text-suave" data-treino-observacao>{observacao}</p>}
         <div className="mt-3 flex items-center justify-between text-[12px]">

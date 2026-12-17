@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { Botao } from "@/ui/premium/Botao";
 import { useConfirmar } from "@/ui/premium/useConfirmar";
 import { carregarAnotacao } from "../anotacoes";
+import { estimarDuracaoMin } from "../duracao";
 import { fotoDoSlot } from "../foto";
 import { useListaMinimizada } from "../minimizado";
 import { ehPorTempo, metaSegundos } from "../porTempo";
@@ -151,6 +152,19 @@ export function TreinoDoSlot(p: PropsSlot) {
 
   const feitos = itens.filter((g) => estados.get(g.tb_exercicios.id)?.estado === "feito").length;
   const totalSeries = itens.reduce((n, g) => n + (estados.get(g.tb_exercicios.id)?.total ?? 0), 0);
+  const duracaoMin = useMemo(() => {
+    if (p.series.length === 0) return null;
+    return estimarDuracaoMin(
+      itens.map((ge) => {
+        const id = ge.tb_exercicios.id;
+        const presc = prescricaoDoExercicio(p.mapaPresc, grupoKey, ge.exercicio_usuario_id ? null : ge.exercicio_id, ge.exercicio_usuario_id ?? null);
+        return {
+          series: p.series.filter((s) => s.exercicio_id === id || s.exercicio_usuario_id === id).length,
+          descansoSeg: presc.descanso ?? p.descansoPadrao,
+        };
+      }),
+    );
+  }, [itens, p.series, p.mapaPresc, grupoKey, p.descansoPadrao]);
   // selo "trocado" só no dia em que a troca foi feita (como hoje)
   const nomeTrocado = (ge: GrupoExercicio) => (ge.substituindo && ge.substituindo.trocadoEm === p.dateKey ? ge.substituindo.nome : null);
 
@@ -264,6 +278,7 @@ export function TreinoDoSlot(p: PropsSlot) {
         series={totalSeries}
         feitos={feitos}
         academia={p.academia?.nome ?? null}
+        duracaoMin={duracaoMin}
         foto={fotoDoSlot(slot)}
         concluido={p.concluido}
         podeComecar={p.podeComecar && !p.concluido && itens.length > 0}
