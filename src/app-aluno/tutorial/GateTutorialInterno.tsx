@@ -184,7 +184,7 @@ export default function GateTutorialInterno({
       jaTemTreino={resolvido.temTreino}
       jaTemDieta={resolvido.temDieta}
       objetivoInicial={objetivoInicial}
-      dataNascimento={dataNascimento}
+      dataNascimento={resolvido.estadoDieta.perfil?.data_nascimento ?? dataNascimento}
       etapaInicial={resolvido.decisao}
       estadoDietaInicial={resolvido.estadoDieta}
       aoFinalizar={(destino) => {

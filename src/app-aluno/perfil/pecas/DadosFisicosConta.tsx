@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Lock } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { objetivoDoAppParaNutri } from "@/app-aluno/tutorial/regras";
 import { lerDietaInterativaNuvem, salvarDietaInterativaNuvem } from "@/dieta-interativa/nuvem";
@@ -7,7 +6,6 @@ import { hojeLocalISO, lerEstadoDieta, mesclarEstadosDieta, salvarEstadoDieta } 
 import type { EstadoDietaInterativa, PerfilNutri, SexoBiologico } from "@/dieta-interativa/tipos";
 import {
   calcularIdadeNascimento,
-  formatarNascimentoBR,
   lerNascimentoLocal,
   normalizarNascimentoISO,
   salvarNascimentoLocal,
@@ -25,7 +23,7 @@ function numSeguro(valor: string, padrao: number): number {
 
 /**
  * Seção enxuta "Dados pessoais" dentro de Perfil › Conta:
- * apenas Sexo, Data de nascimento/Idade (bloqueada quando já cadastrada), Altura e Peso atual —
+ * apenas Sexo, Data de nascimento (editável, com idade calculada ao lado), Altura e Peso atual —
  * preservando Objetivo, Peso meta e Frequência nos fluxos próprios de Dieta e Treino (sem redundância).
  */
 export function DadosFisicosConta({
@@ -40,29 +38,32 @@ export function DadosFisicosConta({
   const { situacao } = useSessao();
   const doApp = matriculaDoApp(situacao);
 
-  const nascimentoISO = useMemo(() => {
-    const srv = normalizarNascimentoISO(nascimentoServidor);
-    if (srv) return srv;
-    return lerNascimentoLocal(uid);
-  }, [nascimentoServidor, uid]);
-
-  useEffect(() => {
-    const srv = normalizarNascimentoISO(nascimentoServidor);
-    if (srv && uid) salvarNascimentoLocal(uid, srv);
-  }, [nascimentoServidor, uid]);
-
-  const nascimentoBR = formatarNascimentoBR(nascimentoISO);
-  const idadeFixa = calcularIdadeNascimento(nascimentoISO);
-
   const [estadoDieta, setEstadoDieta] = useState<EstadoDietaInterativa>(() => lerEstadoDieta(uid));
   const perfilBase = estadoDieta.perfil;
 
+  const nascimentoInicial =
+    normalizarNascimentoISO(perfilBase?.data_nascimento) ??
+    normalizarNascimentoISO(nascimentoServidor) ??
+    lerNascimentoLocal(uid) ??
+    "";
+
   const [sexo, setSexo] = useState<SexoBiologico>(perfilBase?.sexo ?? "masculino");
-  const [idade, setIdade] = useState<string>(String(idadeFixa ?? perfilBase?.idade ?? 28));
+  const [nascimento, setNascimento] = useState<string>(nascimentoInicial);
+  const [erroNascimento, setErroNascimento] = useState<string>("");
   const [altura, setAltura] = useState<string>(String(perfilBase?.altura_cm ?? 175));
   const [pesoAtual, setPesoAtual] = useState<string>(String(perfilBase?.peso_atual_kg ?? 80));
   const [salvando, setSalvando] = useState(false);
   const [editou, setEditou] = useState(false);
+
+  // Quando o nascimento do servidor chega após a montagem, preenche se ainda estiver vazio e sem edição
+  useEffect(() => {
+    const srv = normalizarNascimentoISO(nascimentoServidor);
+    if (!srv) return;
+    if (uid && !lerNascimentoLocal(uid)) salvarNascimentoLocal(uid, srv);
+    if (!editou && !nascimento) {
+      setNascimento(srv);
+    }
+  }, [nascimentoServidor, uid, editou, nascimento]);
 
   // Carrega o perfil da nuvem ao abrir a tela (sem sobrescrever caso o usuário já tenha começado a editar)
   useEffect(() => {
@@ -78,7 +79,8 @@ export function DadosFisicosConta({
         const p = mescla.estado.perfil;
         if (p && !editou) {
           setSexo(p.sexo);
-          setIdade(String(idadeFixa ?? p.idade));
+          const nascPerfil = normalizarNascimentoISO(p.data_nascimento);
+          if (nascPerfil) setNascimento(nascPerfil);
           setAltura(String(p.altura_cm));
           setPesoAtual(String(p.peso_atual_kg));
         }
@@ -92,8 +94,30 @@ export function DadosFisicosConta({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sincroniza uma vez ao abrir ou trocar de usuário
   }, [uid]);
 
+  const idadeCalculada = calcularIdadeNascimento(nascimento);
+
   const salvarDados = async (e: FormEvent) => {
     e.preventDefault();
+    setErroNascimento("");
+
+    const nascLimpo = nascimento.trim();
+    let nascValido: string | null = null;
+    let idadeEfetiva = perfilBase?.idade ?? 28;
+
+    if (nascLimpo) {
+      nascValido = normalizarNascimentoISO(nascLimpo);
+      const calc = calcularIdadeNascimento(nascValido);
+      if (!nascValido || calc === null) {
+        setErroNascimento("Informe uma data de nascimento válida.");
+        return;
+      }
+      if (calc < 16) {
+        setErroNascimento("O Physiq é indicado para maiores de 16 anos.");
+        return;
+      }
+      idadeEfetiva = calc;
+    }
+
     setSalvando(true);
     try {
       const agora = new Date().toISOString();
@@ -103,12 +127,12 @@ export function DadosFisicosConta({
         objetivoPreservado === "manter" || objetivoPreservado === "recomposicao"
           ? pAtual
           : (perfilBase?.peso_alvo_kg ?? (objetivoPreservado === "ganhar_massa" ? Math.min(250, pAtual + 5) : Math.max(35, pAtual - 5)));
-      const idadeEfetiva = idadeFixa !== null ? idadeFixa : Math.round(numSeguro(idade, 28));
 
       const perfilAtualizado: PerfilNutri = {
         objetivo: objetivoPreservado,
         sexo,
         idade: Math.max(16, Math.min(90, idadeEfetiva)),
+        ...(nascValido ? { data_nascimento: nascValido } : {}),
         altura_cm: Math.max(125, Math.min(225, Math.round(numSeguro(altura, 175)))),
         peso_atual_kg: pAtual,
         peso_alvo_kg: Number(pesoAlvoPreservado.toFixed(1)),
@@ -127,6 +151,7 @@ export function DadosFisicosConta({
       };
       const salvoLocal = salvarEstadoDieta(uid, proximo);
       setEstadoDieta(salvoLocal);
+      if (nascValido) salvarNascimentoLocal(uid, nascValido);
 
       const resNuvem = await salvarDietaInterativaNuvem(salvoLocal).catch(() => ({ ok: false as const }));
       if (resNuvem.ok && "atualizado_em" in resNuvem && resNuvem.atualizado_em) {
@@ -172,38 +197,32 @@ export function DadosFisicosConta({
         </div>
 
         <div className="grid grid-cols-2 gap-2.5">
-          {nascimentoBR && idadeFixa !== null ? (
-            <div
-              className="col-span-2 flex items-center justify-between gap-2 rounded-xl border border-linha bg-superficie/70 px-3 py-2.5 opacity-90"
+          <label className="col-span-2 flex flex-col gap-1">
+            <span className="flex items-center justify-between text-[11px] font-medium text-texto-3">
+              <span>Data de nascimento</span>
+              {idadeCalculada !== null && (
+                <span className="font-semibold text-texto-2" data-conta-idade-calculada>
+                  {idadeCalculada} anos
+                </span>
+              )}
+            </span>
+            <input
+              type="date"
+              value={nascimento}
+              onChange={(e) => {
+                setEditou(true);
+                setErroNascimento("");
+                setNascimento(e.target.value);
+              }}
               data-conta-nascimento
-              aria-label={`Data de nascimento ${nascimentoBR}, ${idadeFixa} anos, campo bloqueado`}
-            >
-              <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-texto-3">
-                <Lock aria-hidden className="h-3.5 w-3.5" /> Data de nascimento
+              className="h-10 w-full rounded-xl border border-linha-2 bg-superficie px-3 text-[14px] font-semibold tabular-nums text-texto outline-none focus:border-verde/60"
+            />
+            {erroNascimento && (
+              <span className="text-[11.5px] text-rosa-3" data-conta-nascimento-erro>
+                {erroNascimento}
               </span>
-              <span className="text-right">
-                <b className="text-[13.5px] font-semibold tabular-nums text-texto">{nascimentoBR}</b>
-                <span className="ml-1.5 text-[12px] font-medium text-texto-2">({idadeFixa} anos)</span>
-              </span>
-            </div>
-          ) : (
-            <label className="col-span-2 flex flex-col gap-1">
-              <span className="text-[11px] font-medium text-texto-3">Idade (anos)</span>
-              <input
-                type="number"
-                inputMode="numeric"
-                min={16}
-                max={90}
-                value={idade}
-                onChange={(e) => {
-                  setEditou(true);
-                  setIdade(e.target.value);
-                }}
-                data-conta-idade
-                className="h-10 w-full rounded-xl border border-linha-2 bg-superficie px-3 text-[14px] font-semibold tabular-nums text-texto outline-none focus:border-verde/60"
-              />
-            </label>
-          )}
+            )}
+          </label>
 
           <label className="flex flex-col gap-1">
             <span className="text-[11px] font-medium text-texto-3">Altura (cm)</span>
