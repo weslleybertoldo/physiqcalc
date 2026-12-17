@@ -5,13 +5,12 @@ import type { AvaliacaoRefeicao, RefeicaoInterativa } from "../tipos";
 import { EditorRefeicao } from "./EditorRefeicao";
 
 const avaliacaoExemplo: AvaliacaoRefeicao = {
-  id: "cafe",
-  nome: "Café da manhã",
+  refeicao_id: "cafe",
   totais: { kcal: 219, proteina_g: 20, carboidrato_g: 1, gordura_g: 14, fibra_g: 0 },
   meta_kcal: 450,
   cor: "verde",
   rotulo: "NA META",
-  motivo: "Dentro da meta",
+  gordura_alta: false,
 };
 
 const refeicaoExemplo: RefeicaoInterativa = {
